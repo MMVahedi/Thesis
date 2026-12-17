@@ -6,6 +6,10 @@ Run with::
 
 All fields of :class:`~compgen.runners.fuzzy_logic_contrastive.config.ExperimentConfig`
 that shape a run are exposed as flags; the small defaults are used when omitted.
+``--positive-match`` selects how term identity defines positive pairs in the
+contrastive loss: ``any`` (default) counts pairs sharing at least one term at
+any position, ``same_position`` requires a shared term at the same column index
+of the term-identifier sequence.
 """
 
 import argparse
@@ -14,6 +18,7 @@ from typing import List, Optional
 from compgen.runners.fuzzy_logic_contrastive.config import (
     CONTRASTIVE_REPRESENTATIONS,
     ExperimentConfig,
+    POSITIVE_MATCH_MODES,
 )
 from compgen.runners.fuzzy_logic_contrastive.run import run_experiment
 
@@ -40,6 +45,14 @@ def build_parser() -> argparse.ArgumentParser:
         help="final-layer attention reduction for the contrastive term "
         "(default: code)",
     )
+    parser.add_argument(
+        "--positive-match",
+        choices=POSITIVE_MATCH_MODES,
+        default=defaults.positive_match,
+        help="how term identity defines positive pairs: 'any' shares at least "
+        "one term at any position, 'same_position' requires a shared term at "
+        "the same column index (default: any)",
+    )
     parser.add_argument("--seed", type=int, default=defaults.seed)
     parser.add_argument("--device", default=defaults.device)
     parser.add_argument("--output-dir", default=defaults.output_dir)
@@ -50,9 +63,37 @@ def build_parser() -> argparse.ArgumentParser:
         help="attention architectures to compare (default: softmax linear)",
     )
     parser.add_argument(
+        "--pca-samples",
+        type=int,
+        default=defaults.pca_samples,
+        help="number of held-out samples for the post-training PCA/t-SNE "
+        "figures of the response-token attention code (0 disables; "
+        "default: 256)",
+    )
+    parser.add_argument("--seq-len", type=int, default=defaults.seq_len)
+    parser.add_argument("--num-heads", type=int, default=defaults.num_heads)
+    parser.add_argument("--num-layers", type=int, default=defaults.num_layers)
+    parser.add_argument(
         "--no-track",
         action="store_true",
         help="disable logging runs through compgen.tracking",
+    )
+    parser.add_argument(
+        "--no-plots",
+        action="store_true",
+        help="skip saving the per-variant training-curve figures",
+    )
+    parser.add_argument(
+        "--quiet",
+        action="store_true",
+        help="disable the per-epoch progress bar and summary lines",
+    )
+    parser.add_argument(
+        "--parallel",
+        type=int,
+        default=defaults.max_parallel_variants,
+        help="maximum number of model variants trained simultaneously "
+        "(default: 1, sequential)",
     )
     return parser
 
@@ -67,11 +108,19 @@ def config_from_args(args: argparse.Namespace) -> ExperimentConfig:
         lambda_contrastive=args.lambda_contrastive,
         temperature=args.temperature,
         contrastive_representation=args.contrastive_representation,
+        positive_match=args.positive_match,
         seed=args.seed,
         device=args.device,
         output_dir=args.output_dir,
         attention_types=tuple(args.attention_types),
         track=not args.no_track,
+        plot=not args.no_plots,
+        quiet=args.quiet,
+        max_parallel_variants=args.parallel,
+        pca_samples=args.pca_samples,
+        seq_len=args.seq_len,
+        num_heads=args.num_heads,
+        num_layers=args.num_layers,
     )
 
 
@@ -87,7 +136,8 @@ def main(argv: Optional[List[str]] = None) -> List[dict]:
             f"ood_mse={result['ood_mse']:.4f} "
             f"contrastive={result['test_contrastive_loss']:.4f}"
         )
-    print(f"Wrote {len(results)} result records under {config.output_dir}")
+    run_dir = results[0].get("run_dir") if results else None
+    print(f"Wrote {len(results)} result records under {run_dir or config.output_dir}")
     return results
 
 

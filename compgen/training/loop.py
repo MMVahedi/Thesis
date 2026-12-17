@@ -22,6 +22,10 @@ batch placement on the device — use `to_device` for the common case:
 
 Evaluation reuses `step_fn` unless `eval_fn(model, batch) -> metrics` is given;
 the evaluation loss is reported as ``"loss"`` in the evaluation metrics.
+`eval_data` may also be a mapping of named eval sets (e.g.
+``{"train": ..., "test": ...}``); each is evaluated on evaluated epochs and its
+metrics are prefixed with the set name (``"test_loss"``, ``"train_accuracy"``,
+...), so pick a matching `metric_for_best` in that case.
 
 Returned history per epoch: training loss and step metrics, plus evaluation
 metrics on evaluated epochs. The result also carries the best epoch/metric and
@@ -36,6 +40,7 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Union
 import numpy as np
 import torch
 import torch.nn as nn
+from tqdm import tqdm
 
 from compgen import tracking
 
@@ -109,15 +114,31 @@ def _seed_everything(seed: int, deterministic: bool) -> None:
         torch.backends.cudnn.benchmark = False
 
 
-def _run_batches(model, data, step_fn, optimizer=None, grad_clip=None) -> "tuple[float, Dict[str, float]]":
-    """Run one pass over ``data``; backprop only when an optimizer is given."""
+def _run_batches(
+    model,
+    data,
+    step_fn,
+    optimizer=None,
+    grad_clip=None,
+    progress_desc: Optional[str] = None,
+) -> "tuple[float, Dict[str, float]]":
+    """Run one pass over ``data``; backprop only when an optimizer is given.
+
+    When ``progress_desc`` is given, wrap the pass in a tqdm bar showing the
+    running loss.
+    """
     training = optimizer is not None
     model.train(training)
     total_loss, num_batches = 0.0, 0
     metric_sums: Dict[str, float] = {}
     context = torch.enable_grad() if training else torch.no_grad()
+    batches = (
+        tqdm(data, desc=progress_desc, leave=False, unit="batch")
+        if progress_desc is not None
+        else data
+    )
     with context:
-        for batch in data:
+        for batch in batches:
             if training:
                 optimizer.zero_grad()
             out = step_fn(model, batch)
@@ -127,8 +148,11 @@ def _run_batches(model, data, step_fn, optimizer=None, grad_clip=None) -> "tuple
                 if grad_clip is not None:
                     torch.nn.utils.clip_grad_norm_(model.parameters(), grad_clip)
                 optimizer.step()
-            total_loss += float(loss.detach())
+            batch_loss = float(loss.detach())
+            total_loss += batch_loss
             num_batches += 1
+            if progress_desc is not None:
+                batches.set_postfix(loss=f"{batch_loss:.4g}")
             for key, value in (metrics or {}).items():
                 metric_sums[key] = metric_sums.get(key, 0.0) + float(value)
     if num_batches == 0:
@@ -167,11 +191,17 @@ def fit(
     run_name: Optional[str] = None,
     tracking_uri: Optional[str] = None,
     params: Optional[Mapping[str, Any]] = None,
+    progress: bool = False,
+    verbose: bool = False,
+    log_prefix: Optional[str] = None,
 ) -> FitResult:
     """Train ``model`` for ``epochs`` over ``train_data`` with ``step_fn``.
 
     See the module docstring for the step-function contract. Returns a
-    `FitResult` with the per-epoch history and the best checkpoint.
+    `FitResult` with the per-epoch history and the best checkpoint. With
+    ``progress`` each epoch's batches get a tqdm bar; with ``verbose`` a
+    one-line summary is printed per epoch, prefixed with ``log_prefix`` when
+    given (useful to attribute interleaved output from concurrent runs).
     """
     if seed is not None:
         _seed_everything(seed, deterministic)
@@ -180,6 +210,13 @@ def fit(
     optimizer = _resolve_optimizer(optimizer, model)
     scheduler = _resolve_scheduler(scheduler, optimizer)
     eval_step = eval_fn if eval_fn is not None else step_fn
+    # Named eval sets: a single sequence behaves as the unnamed "eval" set.
+    eval_sets: Optional[Mapping[str, Sequence[Any]]] = None
+    if eval_data is not None:
+        if isinstance(eval_data, Mapping):
+            eval_sets = dict(eval_data)
+        else:
+            eval_sets = {"eval": eval_data}
 
     result = FitResult(history=[])
     best_value: Optional[float] = None
@@ -220,7 +257,14 @@ def fit(
 
         for epoch in range(epochs):
             train_loss, train_metrics = _run_batches(
-                model, train_data, step_fn, optimizer=optimizer, grad_clip=grad_clip
+                model,
+                train_data,
+                step_fn,
+                optimizer=optimizer,
+                grad_clip=grad_clip,
+                progress_desc=(
+                    f"epoch {epoch + 1}/{epochs}" if progress else None
+                ),
             )
             record = EpochRecord(
                 epoch=epoch,
@@ -230,9 +274,15 @@ def fit(
             )
 
             tracked_metrics: Mapping[str, float] = {"loss": train_loss, **train_metrics}
-            if eval_data is not None and epoch % eval_every == 0:
-                eval_loss, eval_metrics = _run_batches(model, eval_data, eval_step)
-                record.eval_metrics = {"loss": eval_loss, **eval_metrics}
+            if eval_sets is not None and epoch % eval_every == 0:
+                evaluated: Dict[str, float] = {}
+                for name, data in eval_sets.items():
+                    eval_loss, eval_metrics = _run_batches(model, data, eval_step)
+                    evaluated[f"{name}_loss"] = eval_loss
+                    evaluated.update(
+                        {f"{name}_{key}": value for key, value in eval_metrics.items()}
+                    )
+                record.eval_metrics = evaluated
                 tracked_metrics = record.eval_metrics
 
             value = _best_metric_value(tracked_metrics, metric_for_best)
@@ -249,6 +299,21 @@ def fit(
                 epochs_without_improvement += 1
 
             result.history.append(record)
+
+            if verbose:
+                parts = [f"epoch {epoch + 1}/{epochs}", f"train_loss={train_loss:.4f}"]
+                if log_prefix is not None:
+                    parts.insert(0, log_prefix)
+                if record.eval_metrics is not None:
+                    parts.extend(
+                        f"{key}={value:.4f}"
+                        for key, value in sorted(record.eval_metrics.items())
+                        # The eval loss is the task MSE, so skip the duplicate.
+                        if not key.endswith("_mse")
+                    )
+                if record.improved:
+                    parts.append("best")
+                print(" ".join(parts), flush=True)
 
             if track:
                 logged = {f"train_{k}": v for k, v in record.train_metrics.items()}

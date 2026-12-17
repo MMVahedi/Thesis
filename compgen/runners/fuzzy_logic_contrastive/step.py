@@ -35,6 +35,7 @@ def forward_batch(
     lambda_contrastive: float = 0.0,
     temperature: float = 1.0,
     representation: str = "code",
+    match_position: bool = False,
 ) -> BatchOutput:
     """Run one batch and compute the task (+ optional contrastive) loss.
 
@@ -42,7 +43,9 @@ def forward_batch(
     the final-layer representation selected by ``representation`` (see
     ``compgen.analytics.stack_layers``) is passed to the package's combined
     loss; with a zero coefficient the contrastive term is skipped entirely,
-    matching the reference baseline behavior.
+    matching the reference baseline behavior. ``match_position`` selects the
+    positive-partner mode (``True`` = shared term at the same column index;
+    ``False``, the default, = shared term at any position).
     """
     if lambda_contrastive > 0:
         prediction, attentions = model(batch.x, return_attention=True)
@@ -61,6 +64,7 @@ def forward_batch(
         representations=codes,
         lambda_contrastive=lambda_contrastive,
         temperature=temperature,
+        match_position=match_position,
     )
     return BatchOutput(
         total_loss=total,
@@ -76,12 +80,14 @@ def make_step_fn(
     lambda_contrastive: float = 0.0,
     temperature: float = 1.0,
     representation: str = "code",
+    match_position: bool = False,
 ) -> Callable[[torch.nn.Module, object], Tuple[torch.Tensor, dict]]:
     """Build a ``step_fn(model, batch) -> (loss, metrics)`` for ``compgen.training.fit``."""
 
     def step_fn(model: torch.nn.Module, batch) -> Tuple[torch.Tensor, dict]:
         output = forward_batch(
-            model, batch, lambda_contrastive, temperature, representation
+            model, batch, lambda_contrastive, temperature, representation,
+            match_position,
         )
         metrics = {
             "contrastive_loss": float(output.contrastive_loss.detach()),
@@ -90,3 +96,27 @@ def make_step_fn(
         return output.total_loss, metrics
 
     return step_fn
+
+
+def make_eval_step_fn() -> Callable[[torch.nn.Module, object], Tuple[torch.Tensor, dict]]:
+    """Build a task-only evaluation step: MSE loss, R², within-0.05 accuracy.
+
+    The contrastive term is deliberately excluded so that evaluation loss and
+    task metrics stay comparable across baseline and contrastive variants and
+    against ``evaluate_split``'s ``mse`` / ``r2`` / ``within_005_accuracy``.
+    """
+
+    def eval_step(model: torch.nn.Module, batch) -> Tuple[torch.Tensor, dict]:
+        prediction = model(batch.x)[:, -1]
+        task_loss = F.mse_loss(prediction, batch.y)
+        error = (prediction - batch.y).squeeze(-1)
+        metrics = {
+            "accuracy": float((error.abs() <= 0.05).sum() / error.numel()),
+            "mse": float(task_loss.detach()),
+            "r2": float(
+                (1.0 - error.square() / batch.base_mse.clamp_min(1e-12)).mean()
+            ),
+        }
+        return task_loss, metrics
+
+    return eval_step

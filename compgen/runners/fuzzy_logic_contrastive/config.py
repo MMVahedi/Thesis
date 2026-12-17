@@ -26,6 +26,10 @@ SUPPORTED_ATTENTION_TYPES = ("softmax", "linear")
 # attention to itself per head `(B, H)`. `code` is the default.
 CONTRASTIVE_REPRESENTATIONS = ("matrix", "row", "code")
 
+# Positive-pair selection modes for the contrastive loss: "any" shares a term
+# at any position, "same_position" requires a shared term at the same column.
+POSITIVE_MATCH_MODES = ("any", "same_position")
+
 
 @dataclass(frozen=True)
 class Variant:
@@ -58,6 +62,11 @@ class ExperimentConfig:
     # representation: "matrix" (full `(B, H*N*N)`), "row" (response-token row,
     # `(B, H*N)`), or "code" (response-token self-attention per head, `(B, H)`).
     contrastive_representation: str = "code"
+    # How term identity defines positive pairs in the contrastive loss:
+    # "any" (default) counts pairs sharing at least one term at any position;
+    # "same_position" counts only pairs sharing at least one term at the same
+    # column index of the term-identifier sequence.
+    positive_match: str = "any"
     seed: int = 2024
     attention_types: Tuple[str, ...] = ("softmax", "linear")
 
@@ -89,10 +98,25 @@ class ExperimentConfig:
     # Runtime.
     device: str = "auto"
     track: bool = True
+    # Quiet mode: skip the per-epoch progress bar and summary lines.
+    quiet: bool = False
+    # Maximum number of model variants trained simultaneously. 1 (the default)
+    # trains variants sequentially; values above 1 spawn one worker process per
+    # variant up to the limit. Results are identical either way for a fixed
+    # seed.
+    max_parallel_variants: int = 1
     # Persist the per-epoch training history next to each variant's metrics as
     # ``<run_name>.history.jsonl`` (one JSON object per epoch). Disable for
     # metrics-only runs.
     save_history: bool = True
+    # Save a per-variant training-curve figure (train/test loss and accuracy
+    # per epoch) as ``<run_name>.png`` next to the metrics.
+    plot: bool = True
+    # Post-training PCA/t-SNE view of the final layer's response-token
+    # attention (see pca.py, aligned with the "Attention as a Hypernetwork"
+    # latent-code analysis): number of held-out samples embedded; 0 disables
+    # both figures.
+    pca_samples: int = 256
     output_dir: str = "results/fuzzy_logic_contrastive"
 
     def __post_init__(self) -> None:
@@ -118,6 +142,11 @@ class ExperimentConfig:
                 f"Unknown contrastive_representation {self.contrastive_representation!r}; "
                 f"choose from {list(CONTRASTIVE_REPRESENTATIONS)}"
             )
+        if self.positive_match not in POSITIVE_MATCH_MODES:
+            raise ValueError(
+                f"Unknown positive_match {self.positive_match!r}; "
+                f"choose from {list(POSITIVE_MATCH_MODES)}"
+            )
         if self.lambda_contrastive <= 0:
             raise ValueError(
                 "lambda_contrastive must be positive so the four variants are distinct"
@@ -126,6 +155,10 @@ class ExperimentConfig:
             raise ValueError("num_train, num_eval, and epochs must be positive")
         if self.seq_len <= 0:
             raise ValueError("seq_len must be positive")
+        if self.max_parallel_variants < 1:
+            raise ValueError("max_parallel_variants must be at least 1")
+        if self.pca_samples < 0:
+            raise ValueError("pca_samples must be non-negative (0 disables)")
         if self.batch_size < 2:
             raise ValueError("contrastive training requires batch_size >= 2")
         if self.num_train // self.batch_size < 1 or self.num_eval // self.batch_size < 1:
