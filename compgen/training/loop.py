@@ -35,6 +35,7 @@ a deep-copied best ``state_dict``.
 import copy
 import random
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Union
 
 import numpy as np
@@ -68,6 +69,29 @@ class FitResult:
     best_metric: Optional[float] = None
     stopped_early: bool = False
     best_state_dict: Optional[Dict[str, Any]] = None
+
+
+@dataclass
+class StepRecord:
+    """Metrics recorded at one optimizer step."""
+
+    step: int
+    train_loss: float
+    train_metrics: Dict[str, float] = field(default_factory=dict)
+    eval_metrics: Optional[Dict[str, float]] = None
+
+
+@dataclass
+class StepFitResult:
+    """Outcome of a step-based training run."""
+
+    history: List[StepRecord]
+    steps: int
+    evaluations: List[Dict[str, Any]] = field(default_factory=list)
+    best_step: Optional[int] = None
+    best_metric: Optional[float] = None
+    best_state_dict: Optional[Dict[str, Any]] = None
+    checkpoint_paths: List[str] = field(default_factory=list)
 
 
 def to_device(obj: Any, device: Union[str, torch.device]) -> Any:
@@ -342,12 +366,271 @@ def fit(
 
 
 def _save_checkpoint(state_dict: Mapping[str, Any], path: str) -> None:
-    from pathlib import Path
-
     target = Path(path)
     if target.parent != Path(""):
         target.parent.mkdir(parents=True, exist_ok=True)
     torch.save(state_dict, target)
+
+
+def _infinite_batches(train_data):
+    """Yield batches forever, cycling a re-iterable data source.
+
+    Accepts lists, DataLoaders and other re-iterable collections, as well as a
+    one-shot iterator/generator that yields indefinitely.
+    """
+    iterator = iter(train_data)
+    seen_any = False
+    while True:
+        try:
+            batch = next(iterator)
+        except StopIteration:
+            if not seen_any:
+                raise ValueError("data source produced no batches")
+            iterator = iter(train_data)
+            try:
+                batch = next(iterator)
+            except StopIteration:
+                raise ValueError("data source produced no batches")
+        seen_any = True
+        yield batch
+
+
+def _save_step_checkpoint(
+    checkpoint_dir: Union[str, Path],
+    step: int,
+    model: nn.Module,
+    optimizer: Optional[torch.optim.Optimizer] = None,
+    scheduler: Any = None,
+    save_optimizer_state: bool = True,
+) -> str:
+    target = Path(checkpoint_dir) / f"checkpoint-{step}"
+    target.mkdir(parents=True, exist_ok=True)
+    torch.save(model.state_dict(), target / "model.pt")
+    torch.save({"step": step}, target / "trainer_state.pt")
+    if save_optimizer_state and optimizer is not None:
+        torch.save(optimizer.state_dict(), target / "optimizer.pt")
+    if save_optimizer_state and scheduler is not None:
+        torch.save(scheduler.state_dict(), target / "scheduler.pt")
+    return str(target)
+
+
+def fit_steps(
+    model: nn.Module,
+    train_data: Any,
+    step_fn: StepFn,
+    *,
+    max_steps: int,
+    eval_data: Optional[Mapping[str, Sequence[Any]]] = None,
+    eval_fn: Optional[EvalFn] = None,
+    optimizer: Any = None,
+    scheduler: Any = None,
+    device: Union[str, torch.device] = "cpu",
+    grad_clip: Optional[float] = None,
+    grad_scaler: Any = None,
+    seed: Optional[int] = None,
+    deterministic: bool = False,
+    eval_every_steps: Optional[int] = None,
+    metric_for_best: str = "loss",
+    higher_is_better: bool = False,
+    checkpoint_dir: Optional[Union[str, Path]] = None,
+    checkpoint_every_steps: Optional[int] = None,
+    dense_checkpoint_interval: Optional[int] = None,
+    dense_checkpoint_until: Optional[int] = None,
+    save_optimizer_state: bool = True,
+    record_every_steps: int = 1,
+    log_every_steps: int = 1,
+    track: bool = True,
+    run_name: Optional[str] = None,
+    tracking_uri: Optional[str] = None,
+    params: Optional[Mapping[str, Any]] = None,
+    progress: bool = False,
+    verbose: bool = False,
+    log_prefix: Optional[str] = None,
+) -> StepFitResult:
+    """Run step-based training for exactly ``max_steps`` optimizer steps.
+
+    Reuses the training engine's optimizer/scheduler resolution, seeding,
+    device placement, gradient clipping, and tracking. ``train_data`` may be a
+    re-iterable collection (cycled) or an infinite batch stream. Periodic
+    evaluation occurs every ``eval_every_steps`` and is recorded/returned with
+    the training step that produced it. Checkpoints are written at
+    ``checkpoint_every_steps`` and additionally at
+    ``dense_checkpoint_interval`` up to ``dense_checkpoint_until``.
+    """
+    if max_steps < 1:
+        raise ValueError("max_steps must be >= 1")
+    if record_every_steps < 1 or log_every_steps < 1:
+        raise ValueError("record_every_steps and log_every_steps must be >= 1")
+    if seed is not None:
+        _seed_everything(seed, deterministic)
+    model.to(device)
+    optimizer = _resolve_optimizer(optimizer, model)
+    scheduler = _resolve_scheduler(scheduler, optimizer)
+    eval_step = eval_fn if eval_fn is not None else step_fn
+
+    result = StepFitResult(history=[], steps=0)
+    best_value: Optional[float] = None
+    batches = _infinite_batches(train_data)
+    batches = (
+        tqdm(batches, total=max_steps, desc="steps", unit="step")
+        if progress
+        else batches
+    )
+    if track and tracking_uri is not None:
+        tracking.configure(tracking_uri=tracking_uri)
+    run_context = (
+        tracking.start_run(run_name=run_name, tags=None)
+        if track
+        else _nullcontext()
+    )
+
+    def maybe_checkpoint(step: int) -> None:
+        if checkpoint_dir is None:
+            return
+        dense = (
+            dense_checkpoint_interval is not None
+            and dense_checkpoint_until is not None
+            and step <= dense_checkpoint_until
+            and step % dense_checkpoint_interval == 0
+        )
+        regular = (
+            checkpoint_every_steps is not None
+            and step % checkpoint_every_steps == 0
+        )
+        if dense or regular:
+            path = _save_step_checkpoint(
+                checkpoint_dir, step, model, optimizer, scheduler,
+                save_optimizer_state=save_optimizer_state,
+            )
+            result.checkpoint_paths.append(path)
+
+    def evaluate(step: int) -> Dict[str, float]:
+        evaluated: Dict[str, float] = {}
+        for name, data in eval_sets.items():
+            eval_loss, eval_metrics = _run_batches(model, data, eval_step)
+            evaluated[f"{name}_loss"] = eval_loss
+            evaluated.update(
+                {f"{name}_{key}": value for key, value in eval_metrics.items()}
+            )
+        model.train(True)
+        return evaluated
+
+    eval_sets: Mapping[str, Sequence[Any]] = {}
+    if eval_data is not None:
+        eval_sets = dict(eval_data)
+
+    with run_context:
+        if track:
+            base_params = {
+                "max_steps": max_steps,
+                "device": str(device),
+                "grad_clip": float(grad_clip) if grad_clip is not None else 0.0,
+                "seed": seed if seed is not None else -1,
+                "eval_every_steps": eval_every_steps if eval_every_steps else -1,
+                "metric_for_best": metric_for_best,
+                "higher_is_better": higher_is_better,
+                "num_parameters": sum(p.numel() for p in model.parameters()),
+                "lr": float(optimizer.param_groups[0]["lr"]),
+            }
+            if params:
+                base_params.update(params)
+            tracking.log_params(base_params)
+
+        model.train(True)
+        for step in range(1, max_steps + 1):
+            batch = next(batches)
+            optimizer.zero_grad()
+            out = step_fn(model, batch)
+            loss, metrics = out if isinstance(out, tuple) else (out, None)
+            if grad_scaler is not None:
+                grad_scaler.scale(loss).backward()
+                if grad_clip is not None:
+                    grad_scaler.unscale_(optimizer)
+                    torch.nn.utils.clip_grad_norm_(model.parameters(), grad_clip)
+                grad_scaler.step(optimizer)
+                grad_scaler.update()
+            else:
+                loss.backward()
+                if grad_clip is not None:
+                    torch.nn.utils.clip_grad_norm_(model.parameters(), grad_clip)
+                optimizer.step()
+            if scheduler is not None:
+                scheduler.step()
+
+            loss_value = float(loss.detach())
+            metrics = {k: float(v) for k, v in (metrics or {}).items()}
+            result.steps = step
+
+            eval_metrics = None
+            if eval_sets and eval_every_steps and step % eval_every_steps == 0:
+                eval_metrics = evaluate(step)
+                result.evaluations.append({"step": step, **eval_metrics})
+                tracked_value = eval_metrics
+                if metric_for_best in tracked_value:
+                    value = float(tracked_value[metric_for_best])
+                    improved = (
+                        best_value is None
+                        or (value > best_value if higher_is_better else value < best_value)
+                    )
+                    if improved:
+                        best_value = value
+                        result.best_step = step
+                        result.best_metric = value
+                        result.best_state_dict = copy.deepcopy(model.state_dict())
+
+            maybe_checkpoint(step)
+
+            should_record = (
+                step % record_every_steps == 0
+                or eval_metrics is not None
+                or step == max_steps
+            )
+            if should_record:
+                result.history.append(
+                    StepRecord(
+                        step=step,
+                        train_loss=loss_value,
+                        train_metrics=dict(metrics),
+                        eval_metrics=eval_metrics,
+                    )
+                )
+
+            if verbose and (
+                step % max(record_every_steps, 1) == 0
+                or eval_metrics is not None
+                or step == max_steps
+            ):
+                parts = []
+                if log_prefix is not None:
+                    parts.append(log_prefix)
+                parts.extend(
+                    [f"step {step}/{max_steps}", f"train_loss={loss_value:.4f}"]
+                )
+                if eval_metrics is not None:
+                    parts.extend(
+                        f"{key}={value:.4f}"
+                        for key, value in sorted(eval_metrics.items())
+                    )
+                print(" ".join(parts), flush=True)
+
+            if track and (
+                step % log_every_steps == 0
+                or eval_metrics is not None
+                or step == max_steps
+            ):
+                logged = {f"train_{k}": v for k, v in metrics.items()}
+                logged["train_loss"] = loss_value
+                if eval_metrics is not None:
+                    logged.update(eval_metrics)
+                tracking.log_metrics(logged, step=step)
+
+        if track:
+            best_model = copy.deepcopy(model)
+            if result.best_state_dict is not None:
+                best_model.load_state_dict(result.best_state_dict)
+            tracking.log_model(best_model, name="model")
+
+    return result
 
 
 class _nullcontext:

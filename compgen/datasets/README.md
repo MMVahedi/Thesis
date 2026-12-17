@@ -136,6 +136,80 @@ dataset = FuzzyLogicDataset("data/fuzzy_logic/train.jsonl")
 loader = DataLoader(dataset, batch_size=64, shuffle=True)
 ```
 
+## Composition (GrokkedTransformer)
+
+**Task**: a random knowledge base of entities `<e_i>` and relations `<r_j>`; atomic
+facts are `(head, relation) -> tail` and inferred facts are two-hop chains
+`(head, r1, r2) -> tail`. The generator reproduces the reference
+`GrokkedTransformer/composition.ipynb` split logic: a 5% OOD atomic holdout,
+ID/OOD inferred splits, and a downsampled training-inferred set controlled by
+`phi` (number of training inferred facts per ID atomic fact). Test probes carry
+`type` labels `id_atomic`, `ood_atomic`, `train_inferred`, `test_inferred_iid`,
+and `test_inferred_ood`.
+
+Each record has the reference fields:
+
+```json
+{"input_text": "<e_0><r_0>", "target_text": "<e_0><r_0><e_19></a>", "type": "id_atomic"}
+```
+
+### Parameters (`generators/composition.py:CompositionConfig`)
+
+| Parameter | Default | Description |
+|---|---|---|
+| `num_entities` | `2000` | Number of entity tokens. |
+| `num_relations` | `200` | Number of relation tokens. |
+| `out_degree` | `20` | Atomic facts generated per head entity. |
+| `ood_atomic_ratio` | `0.05` | Fraction of atomic facts held out as OOD. |
+| `test_size` | `3000` | Max probe examples sampled per probe group. |
+| `phi` | `(12.6,)` | One or several inferred downsampling ratios. |
+| `seed` | `42` | Seed for deterministic local RNG. |
+
+### Generating dataset files
+
+```python
+from compgen.datasets.generators.composition import CompositionConfig, CompositionGenerator
+
+config = CompositionConfig(
+    num_entities=40, num_relations=8, out_degree=4,
+    test_size=32, phi=(0.5,), seed=42,
+)
+paths = CompositionGenerator(config).save("data/composition")
+# -> data/composition/composition.40.8.0.5/{train,valid,test}.jsonl + vocab.json
+```
+
+Each JSONL split starts with a `{"__meta__": ...}` header line; `vocab.json`
+lists the unique special tokens.
+
+### Loading it for training
+
+```python
+from torch.utils.data import DataLoader
+
+from compgen.datasets.torch_datasets.composition import (
+    CompositionDataset,
+    make_composition_collate_fn,
+)
+
+dataset = CompositionDataset(
+    "data/composition/composition.40.8.0.5/train.jsonl",
+    reserved_base_vocab_size=0,   # use 50257 for paper-parity GPT-2 vocab sizing
+    vocab_padding_multiple=8,
+)
+collate_fn = make_composition_collate_fn(
+    dataset.pad_id, max_length=10, ignore_index=-100,
+)
+loader = DataLoader(dataset, batch_size=16, shuffle=True, collate_fn=collate_fn)
+batch = next(iter(loader))
+# batch has input_ids, labels (prefix/pad masked to -100), lengths,
+# prefix_lengths, term_ids (ontology tokens for the contrastive loss), and types.
+```
+
+The reader tokenizes atomically from the generated vocabulary and contains no
+generation logic. With `reserved_base_vocab_size > 0` the layout reserves the
+GPT-2 base rows (`pad_id = reserved_base_vocab_size - 1`, dataset tokens start at
+`reserved_base_vocab_size`), matching the reference added-token setup.
+
 ### On-the-fly fuzzy-logic dataset
 
 For the reference experiment you do not need a file at all: the

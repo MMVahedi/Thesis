@@ -27,12 +27,14 @@ from compgen.models.attentions import (
 )
 from compgen.models.configs import (
     AttentionArchitecture,
+    CompositionConfig,
     FeedForwardVariant,
     FuzzyLogicConfig,
     Match3Config,
     ModelConfig,
 )
 from compgen.models.ffn import GeluFFN, ReluStackFFN
+from compgen.models.tasks.composition import CompositionModel
 from compgen.models.tasks.fuzzy_logic import FuzzyLogicModel
 from compgen.models.tasks.match3 import Match3Model
 
@@ -104,7 +106,8 @@ def build_model(config: ModelConfig) -> nn.Module:
 
     Dispatches on the configuration type: a :class:`Match3Config` builds the
     Match3 classifier, a :class:`FuzzyLogicConfig` builds the fuzzy-logic
-    regression model. The attention and feed-forward modules are constructed
+    regression model, and a :class:`CompositionConfig` builds the native
+    GrokkedTransformer composition causal decoder. The attention and feed-forward modules are constructed
     here from the config's enum members; the task model builds the
     task-specific embedding and head and applies its initialization policy.
     """
@@ -115,10 +118,9 @@ def build_model(config: ModelConfig) -> nn.Module:
         )
     _require_enum_selection(config)
 
-    attention = build_attention(config)
-    ffn = build_feed_forward(config)
-
     if isinstance(config, Match3Config):
+        attention = build_attention(config)
+        ffn = build_feed_forward(config)
         return Match3Model(
             hidden_dim=config.hidden_dim,
             attention=attention,
@@ -133,6 +135,8 @@ def build_model(config: ModelConfig) -> nn.Module:
         )
 
     if isinstance(config, FuzzyLogicConfig):
+        attention = build_attention(config)
+        ffn = build_feed_forward(config)
         return FuzzyLogicModel(
             input_dim=config.input_dim,
             attention=attention,
@@ -142,6 +146,54 @@ def build_model(config: ModelConfig) -> nn.Module:
             num_heads=config.num_heads,
             dropout_rate=config.dropout_rate,
             use_norm=config.use_norm,
+            initializer=config.initializer,
+        )
+
+    if isinstance(config, CompositionConfig):
+        if config.re_embed and not config.add_recurrence:
+            raise ValueError("re_embed requires add_recurrence")
+        if config.share_mlp and config.add_memory:
+            raise ValueError("share_mlp and add_memory are mutually exclusive")
+        if config.add_memory and config.num_layers % 2 != 0:
+            raise ValueError("add_memory requires an even number of layers")
+        attentions = [build_attention(config) for _ in range(config.num_layers)]
+        ffns = None
+        if not config.no_mlp:
+            if config.share_mlp:
+                ffns = [build_feed_forward(config)]
+            else:
+                ffns = [build_feed_forward(config) for _ in range(config.num_layers)]
+        memory_ffns = None
+        if config.add_memory:
+            memory_ffns = [
+                GeluFFN(
+                    hidden_dim=config.hidden_dim,
+                    ffn_dim=config.memory_dim,
+                    dropout_rate=config.dropout_rate,
+                )
+                for _ in range(config.num_layers // 2)
+            ]
+        return CompositionModel(
+            vocab_size=config.vocab_size,
+            block_size=config.block_size,
+            attention_modules=attentions,
+            ffns=ffns,
+            memory_ffns=memory_ffns,
+            hidden_dim=config.hidden_dim,
+            num_layers=config.num_layers,
+            num_heads=config.num_heads,
+            dropout_rate=config.dropout_rate,
+            use_norm=config.use_norm,
+            no_mlp=config.no_mlp,
+            share_mlp=config.share_mlp,
+            add_recurrence=config.add_recurrence,
+            re_embed=config.re_embed,
+            re_embed_temp=config.re_embed_temp,
+            add_memory=config.add_memory,
+            memory_dim=config.memory_dim,
+            relation_mean_shift=config.relation_mean_shift,
+            id_relation_ids=config.id_relation_ids,
+            ood_relation_ids=config.ood_relation_ids,
             initializer=config.initializer,
         )
 

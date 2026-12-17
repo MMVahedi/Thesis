@@ -49,12 +49,14 @@ class SoftmaxAttention(BaseAttention):
             hidden_dim, self.v_dim, bias=False, dtype=dtype, device=device
         )
 
-    def forward(self, hidden_state):
+    def forward(self, hidden_state, score_bias=None):
         q = self._split_heads(self.query(hidden_state), self.qk_head_dim)
         k = self._split_heads(self.key(hidden_state), self.qk_head_dim)
         v = self._split_heads(self.value(hidden_state), self.v_head_dim)
 
         scores = contract("bhid,bhjd->bhij", q, k) * self.scaler
+        if score_bias is not None:
+            scores = scores + score_bias
 
         # No explicit max-subtraction here: torch.softmax already normalizes
         # with the numerically stable (per-row max-subtracted) formulation.

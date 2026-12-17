@@ -42,7 +42,11 @@ class StrassenAttention(BaseAttention):
         self.w_v1 = nn.Linear(hidden_dim, self.v_dim, bias=False, dtype=dtype, device=device)
         self.w_v2 = nn.Linear(hidden_dim, self.v_dim, bias=False, dtype=dtype, device=device)
 
-    def forward(self, hidden_state):
+    def forward(self, hidden_state, score_bias=None):
+        if score_bias is not None:
+            raise NotImplementedError(
+                "StrassenAttention does not support an additive score_bias/causal mask"
+            )
         a = self._split_heads(self.w_a(hidden_state), self.qk_head_dim)
         b = self._split_heads(self.w_b(hidden_state), self.qk_head_dim)
         c = self._split_heads(self.w_c(hidden_state), self.qk_head_dim)

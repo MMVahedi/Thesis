@@ -45,12 +45,18 @@ class LinearAttention(BaseAttention):
             hidden_dim, self.v_dim, bias=False, dtype=dtype, device=device
         )
 
-    def forward(self, hidden_state):
+    def forward(self, hidden_state, score_bias=None):
         q = self._split_heads(self.query(hidden_state), self.qk_head_dim)
         k = self._split_heads(self.key(hidden_state), self.qk_head_dim)
         v = self._split_heads(self.value(hidden_state), self.v_head_dim)
 
         scores = contract("bhid,bhjd->bhij", q, k) * self.scaler
+        if score_bias is not None:
+            # Linear attention has no final normalization: masked positions
+            # (``-inf`` bias) must contribute zero weights rather than -inf.
+            masked = torch.isneginf(score_bias)
+            finite_bias = torch.where(masked, torch.zeros_like(score_bias), score_bias)
+            scores = (scores + finite_bias).masked_fill(masked, 0.0)
 
         # No softmax: the scaled scores are the attention weights.
         att_weights = scores

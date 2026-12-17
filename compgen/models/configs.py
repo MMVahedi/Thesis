@@ -13,9 +13,9 @@ type-checked, while the concrete classes stay in their own modules.
   ``EncoderLayer``.
 - :class:`FeedForwardVariant`: the two feed-forward blocks.
 
-Per-task configuration types (:class:`Match3Config`, :class:`FuzzyLogicConfig`)
-share the common knobs on :class:`ModelConfig` and add their task-specific
-inputs. The config's type — not a task-type field — selects which task model the
+Per-task configuration types (:class:`Match3Config`, :class:`FuzzyLogicConfig`,
+:class:`CompositionConfig`) share the common knobs on :class:`ModelConfig` and
+add their task-specific inputs. The config's type — not a task-type field — selects which task model the
 factory builds. The initialization policy is carried as a concrete
 :class:`~compgen.models.initialization.WeightInitializer` subclass (a class, not
 a string or enum), matching the model layer's no-string-scheme rule.
@@ -28,9 +28,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum, auto
-from typing import Optional, Type
+from typing import Optional, Tuple, Type
 
 from compgen.models.initialization import (
+    GPT2Initializer,
     ReferenceInitializer,
     WeightInitializer,
     XavierInitializer,
@@ -117,3 +118,53 @@ class FuzzyLogicConfig(ModelConfig):
     use_norm: bool = True
     ffn: FeedForwardVariant = FeedForwardVariant.GELU
     initializer: Type[WeightInitializer] = ReferenceInitializer
+
+
+@dataclass
+class CompositionConfig(ModelConfig):
+    """Configuration for the GrokkedTransformer composition causal decoder.
+
+    Defaults follow the reference GPT-2-base skeleton and the paper's
+    composition training setup where applicable (768 hidden width, 12 heads,
+    3072 MLP width, block size 10, GPT-2-style fresh initialization).
+    ``use_norm=False`` corresponds to the reference ``no_ln`` switch.
+    """
+
+    vocab_size: int = 2206
+    block_size: int = 10
+    reserved_base_vocab_size: int = 0
+    vocab_padding_multiple: int = 8
+    hidden_dim: int = 768
+    num_layers: int = 4
+    num_heads: int = 12
+    ffn: FeedForwardVariant = FeedForwardVariant.GELU
+    ffn_dim: int = 3072
+    dropout_rate: float = 0.1
+    use_norm: bool = True
+    no_mlp: bool = False
+    share_mlp: bool = False
+    add_recurrence: bool = False
+    re_embed: bool = False
+    re_embed_temp: float = 1.0
+    add_memory: bool = False
+    memory_dim: int = 1536
+    relation_mean_shift: bool = False
+    id_relation_ids: Tuple[int, ...] = ()
+    ood_relation_ids: Tuple[int, ...] = ()
+    initializer: Type[WeightInitializer] = GPT2Initializer
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        if self.vocab_size <= 0 or self.block_size <= 0:
+            raise ValueError("vocab_size and block_size must be positive")
+        if self.reserved_base_vocab_size < 0 or self.vocab_padding_multiple < 1:
+            raise ValueError(
+                "reserved_base_vocab_size must be >= 0 and "
+                "vocab_padding_multiple must be >= 1"
+            )
+        if self.re_embed and not self.add_recurrence:
+            raise ValueError("re_embed requires add_recurrence")
+        if self.share_mlp and self.add_memory:
+            raise ValueError("share_mlp and add_memory are mutually exclusive")
+        if self.add_memory and self.num_layers % 2 != 0:
+            raise ValueError("add_memory requires an even number of layers")

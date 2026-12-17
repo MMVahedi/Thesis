@@ -20,11 +20,14 @@ Schemes (one class each, no string identifier):
   zero linear biases, and embedding weights scaled by ``1 / sqrt(num_embeddings)``.
 - :class:`DefaultInitializer`: a no-op, i.e. keep PyTorch's default parameter
   initialization.
+- :class:`GPT2Initializer`: fresh GPT-2-style normal(0.02) weights, zero biases,
+  and residual output projections scaled by ``1 / sqrt(2 * num_layers)``.
 """
 
 import math
 from abc import ABC, abstractmethod
 
+import torch
 import torch.nn as nn
 
 
@@ -83,3 +86,31 @@ class DefaultInitializer(WeightInitializer):
 
     def _init(self, module: nn.Module) -> None:
         """Leave the module's parameters untouched."""
+
+
+class GPT2Initializer(WeightInitializer):
+    """Fresh GPT-2-style initialization.
+
+    Linear and Embedding weights are drawn from ``N(0, 0.02^2)`` and biases are
+    zeroed. Linear modules explicitly marked with ``_residual_scale = True``
+    (residual output projections) have their weights multiplied by
+    ``1 / sqrt(2 * num_layers)``, matching fresh GPT-2 initialization.
+    """
+
+    def __init__(self, num_layers: int = 1):
+        if num_layers < 1:
+            raise ValueError("num_layers must be >= 1")
+        self.num_layers = num_layers
+        self.residual_scale = 1.0 / math.sqrt(2.0 * num_layers)
+
+    def __repr__(self) -> str:
+        return f"GPT2Initializer(num_layers={self.num_layers})"
+
+    def _init(self, module: nn.Module) -> None:
+        if isinstance(module, (nn.Linear, nn.Embedding)):
+            nn.init.normal_(module.weight, mean=0.0, std=0.02)
+            if getattr(module, "bias", None) is not None:
+                nn.init.zeros_(module.bias)
+            if getattr(module, "_residual_scale", False):
+                with torch.no_grad():
+                    module.weight.mul_(self.residual_scale)

@@ -8,6 +8,7 @@ enums live in :mod:`compgen.models.configs`.
 
 from compgen.models.configs import (
     AttentionArchitecture,
+    CompositionConfig,
     FeedForwardVariant,
     FuzzyLogicConfig,
     Match3Config,
@@ -17,6 +18,7 @@ from compgen.models.factory import build_model
 
 __all__ = [
     "AttentionArchitecture",
+    "CompositionConfig",
     "FeedForwardVariant",
     "FuzzyLogicConfig",
     "Match3Config",

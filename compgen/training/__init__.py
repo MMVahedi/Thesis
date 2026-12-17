@@ -11,13 +11,19 @@ See `compgen/training/README.md` for usage.
 from compgen.training.loop import (
     EpochRecord,
     FitResult,
+    StepFitResult,
+    StepRecord,
     fit,
+    fit_steps,
     to_device,
 )
 
 __all__ = [
     "EpochRecord",
     "FitResult",
+    "StepFitResult",
+    "StepRecord",
     "fit",
+    "fit_steps",
     "to_device",
 ]

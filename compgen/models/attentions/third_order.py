@@ -41,7 +41,11 @@ class ThirdOrderAttention(BaseAttention):
         self.w_vj = nn.Linear(hidden_dim, self.v_dim, bias=False, dtype=dtype, device=device)
         self.w_vk = nn.Linear(hidden_dim, self.v_dim, bias=False, dtype=dtype, device=device)
 
-    def forward(self, hidden_state):
+    def forward(self, hidden_state, score_bias=None):
+        if score_bias is not None:
+            raise NotImplementedError(
+                "ThirdOrderAttention does not support an additive score_bias/causal mask"
+            )
         batch, length, _ = hidden_state.shape
         nn_len = length ** 2
 

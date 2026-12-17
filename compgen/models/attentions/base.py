@@ -8,7 +8,9 @@ aggregated value width back to `hidden_dim`. A concrete architecture implements
 only its score function and value aggregation.
 
 Attention is a pure hidden-state transform: it applies no padding masking, no
-dropout, and no projection bias, and takes only the hidden state as input.
+dropout, and no projection bias. Forward accepts the hidden state plus an
+optional additive ``score_bias`` (e.g. a causal mask supplied by a decoder task
+model) and no separate mask argument.
 
 Dimension resolution (`qk_head_dim` / `v_head_dim`):
 
