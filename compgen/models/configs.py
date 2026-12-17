@@ -12,6 +12,8 @@ type-checked, while the concrete classes stay in their own modules.
   pair-level ``(B, N, N, C)`` and not sequence-composable through
   ``EncoderLayer``.
 - :class:`FeedForwardVariant`: the two feed-forward blocks.
+- :class:`TermGating`: coefficient sharing modes for the multi-term attention
+  architecture.
 
 Per-task configuration types (:class:`Match3Config`, :class:`FuzzyLogicConfig`,
 :class:`CompositionConfig`) share the common knobs on :class:`ModelConfig` and
@@ -43,6 +45,7 @@ class AttentionArchitecture(Enum):
 
     SOFTMAX = auto()
     LINEAR = auto()
+    MULTITERM = auto()
     STRASSEN = auto()
     THIRD_ORDER = auto()
 
@@ -52,6 +55,14 @@ class FeedForwardVariant(Enum):
 
     RELU_STACK = auto()
     GELU = auto()
+
+
+class TermGating(Enum):
+    """Coefficient sharing modes for multi-term attention."""
+
+    FIXED = auto()
+    GLOBAL = auto()
+    HEAD = auto()
 
 
 @dataclass
@@ -75,6 +86,9 @@ class ModelConfig:
     ffn_depth: int = 3
     dropout_rate: float = 0.0
     use_norm: bool = False
+    num_terms: int = 4
+    term_temperature: float = 1.0
+    gate_mode: TermGating = TermGating.FIXED
     initializer: Type[WeightInitializer] = XavierInitializer
 
     def __post_init__(self) -> None:
@@ -89,6 +103,11 @@ class ModelConfig:
             raise TypeError(
                 "ffn must be a FeedForwardVariant enum member, not "
                 f"{type(self.ffn).__name__}"
+            )
+        if not isinstance(self.gate_mode, TermGating):
+            raise TypeError(
+                "gate_mode must be a TermGating enum member, not "
+                f"{type(self.gate_mode).__name__}"
             )
 
 

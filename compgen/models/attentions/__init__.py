@@ -13,6 +13,8 @@ Available architectures:
                           weights
 - ``LinearAttention``     the same scoring without the final softmax
                           normalization
+- ``MultiTermAttention``  budget-neutral multi-term Q/K split with typed
+                          fixed/global/per-head coefficient gating
 - ``StrassenAttention``   retained high-order variant (three bilinear score
                           matrices)
 - ``ThirdOrderAttention`` retained high-order variant (triples of tokens)
@@ -27,6 +29,7 @@ dimensions). The high-order variants are retained for future work.
 
 from compgen.models.attentions.softmax import SoftmaxAttention
 from compgen.models.attentions.linear import LinearAttention
+from compgen.models.attentions.multiterm import MultiTermAttention
 from compgen.models.attentions.strassen import StrassenAttention
 from compgen.models.attentions.triangular import TriangularAttention
 from compgen.models.attentions.third_order import ThirdOrderAttention

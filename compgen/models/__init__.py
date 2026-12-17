@@ -13,6 +13,7 @@ from compgen.models.configs import (
     FuzzyLogicConfig,
     Match3Config,
     ModelConfig,
+    TermGating,
 )
 from compgen.models.factory import build_model
 
@@ -23,5 +24,6 @@ __all__ = [
     "FuzzyLogicConfig",
     "Match3Config",
     "ModelConfig",
+    "TermGating",
     "build_model",
 ]

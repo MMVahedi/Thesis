@@ -21,6 +21,7 @@ import torch.nn as nn
 
 from compgen.models.attentions import (
     LinearAttention,
+    MultiTermAttention,
     SoftmaxAttention,
     StrassenAttention,
     ThirdOrderAttention,
@@ -42,6 +43,7 @@ from compgen.models.tasks.match3 import Match3Model
 _ATTENTION_CLASS_BY_ARCHITECTURE: Dict[AttentionArchitecture, Type[nn.Module]] = {
     AttentionArchitecture.SOFTMAX: SoftmaxAttention,
     AttentionArchitecture.LINEAR: LinearAttention,
+    AttentionArchitecture.MULTITERM: MultiTermAttention,
     AttentionArchitecture.STRASSEN: StrassenAttention,
     AttentionArchitecture.THIRD_ORDER: ThirdOrderAttention,
 }
@@ -73,6 +75,16 @@ def _require_enum_selection(config: ModelConfig) -> None:
 def build_attention(config: ModelConfig) -> nn.Module:
     """Construct the attention module named by the config's architecture enum."""
     attention_cls = _ATTENTION_CLASS_BY_ARCHITECTURE[config.attention]
+    if config.attention is AttentionArchitecture.MULTITERM:
+        return attention_cls(
+            hidden_dim=config.hidden_dim,
+            num_heads=config.num_heads,
+            qk_head_dim=config.qk_head_dim,
+            v_head_dim=config.v_head_dim,
+            num_terms=config.num_terms,
+            term_temperature=config.term_temperature,
+            gate_mode=config.gate_mode,
+        )
     return attention_cls(
         hidden_dim=config.hidden_dim,
         num_heads=config.num_heads,
