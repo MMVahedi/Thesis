@@ -61,6 +61,28 @@ venv/bin/python -m compgen.runners.grokked_composition \
   --output-dir results/grokked_composition
 ```
 
+### Multi-hop inferred chains
+
+`--num-hops` (default `2`) controls the number of relation edges in every
+inferred composition chain. The default preserves the reference two-hop task and
+its legacy `composition.<entities>.<relations>.<phi>` dataset directory name;
+other hop counts add a `.hop<num_hops>` suffix such as
+`composition.2000.200.12.6.hop3`. A complete example uses `num_hops + 3` tokens,
+so the configured `block_size` must be at least that large. For a quick three-hop
+smoke run, enlarge the tiny graph enough to have OOD chains:
+
+```bash
+venv/bin/python -m compgen.runners.grokked_composition \
+  --preset smoke --num-hops 3 --block-size 10 \
+  --num-entities 100 --out-degree 8 \
+  --data-dir data/grokked_composition_smoke_hop3 \
+  --output-dir results/grokked_composition_smoke_hop3 --quiet
+```
+
+When reusing generated multi-hop data, point `--dataset-dir` at its hop-suffixed
+directory, e.g.
+`data/grokked_composition/composition.2000.200.12.6.hop3`.
+
 ## Method comparison variants
 
 Variants share all data, optimizer, and model settings and differ only in the

@@ -139,13 +139,17 @@ loader = DataLoader(dataset, batch_size=64, shuffle=True)
 ## Composition (GrokkedTransformer)
 
 **Task**: a random knowledge base of entities `<e_i>` and relations `<r_j>`; atomic
-facts are `(head, relation) -> tail` and inferred facts are two-hop chains
-`(head, r1, r2) -> tail`. The generator reproduces the reference
-`GrokkedTransformer/composition.ipynb` split logic: a 5% OOD atomic holdout,
-ID/OOD inferred splits, and a downsampled training-inferred set controlled by
-`phi` (number of training inferred facts per ID atomic fact). Test probes carry
-`type` labels `id_atomic`, `ood_atomic`, `train_inferred`, `test_inferred_iid`,
-and `test_inferred_ood`.
+facts are `(head, relation) -> tail` and inferred facts are chains of `num_hops`
+relations `(head, r1, ..., r_hop) -> tail` (two hops by default). The generator
+reproduces the reference `GrokkedTransformer/composition.ipynb` split logic for
+the default two-hop setting: a 5% OOD atomic holdout, ID/OOD inferred splits,
+and a downsampled training-inferred set controlled by `phi` (number of training
+inferred facts per ID atomic fact). Test probes carry `type` labels `id_atomic`,
+`ood_atomic`, `train_inferred`, `test_inferred_iid`, and `test_inferred_ood`.
+An inferred chain is ID only when all its supporting atomic edges are ID and OOD
+only when all are held-out OOD; the default `num_hops=2` preserves the reference
+two-hop output and dataset directory name, while larger hop counts use seeded,
+bounded deterministic sampling and a `.hop<num_hops>` directory suffix.
 
 Each record has the reference fields:
 
@@ -161,6 +165,7 @@ Each record has the reference fields:
 | `num_relations` | `200` | Number of relation tokens. |
 | `out_degree` | `20` | Atomic facts generated per head entity. |
 | `ood_atomic_ratio` | `0.05` | Fraction of atomic facts held out as OOD. |
+| `num_hops` | `2` | Number of relation edges in each inferred chain (integer `>= 2`). |
 | `test_size` | `3000` | Max probe examples sampled per probe group. |
 | `phi` | `(12.6,)` | One or several inferred downsampling ratios. |
 | `seed` | `42` | Seed for deterministic local RNG. |
@@ -172,11 +177,17 @@ from compgen.datasets.generators.composition import CompositionConfig, Compositi
 
 config = CompositionConfig(
     num_entities=40, num_relations=8, out_degree=4,
+    num_hops=3,  # omit for the default two-hop task
     test_size=32, phi=(0.5,), seed=42,
 )
 paths = CompositionGenerator(config).save("data/composition")
-# -> data/composition/composition.40.8.0.5/{train,valid,test}.jsonl + vocab.json
+# -> data/composition/composition.40.8.0.5.hop3/{train,valid,test}.jsonl + vocab.json
+# Two-hop datasets omit the suffix: composition.40.8.0.5/...
 ```
+
+A record with `num_hops=h` contains `h + 3` tokens in total (the head entity,
+`h` relation tokens, the tail entity, and `</a>`), so the experiment's
+`block_size` must be at least `num_hops + 3`.
 
 Each JSONL split starts with a `{"__meta__": ...}` header line; `vocab.json`
 lists the unique special tokens.

@@ -88,6 +88,7 @@ def _dataset_config(config: ExperimentConfig) -> DatasetCompositionConfig:
         ood_atomic_ratio=config.ood_atomic_ratio,
         test_size=config.test_size,
         phi=(config.phi,),
+        num_hops=config.num_hops,
         seed=config.dataset_seed,
     )
 
@@ -344,6 +345,7 @@ def run_variant(
             "weight_decay": config.weight_decay,
             "batch_size": config.batch_size,
             "seed": config.seed,
+            "num_hops": config.num_hops,
         },
         progress=config.progress and not config.quiet,
         verbose=not config.quiet,

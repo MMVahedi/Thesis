@@ -76,6 +76,7 @@ class ExperimentConfig:
     ood_atomic_ratio: float = 0.05
     test_size: int = 3000
     phi: float = 12.6
+    num_hops: int = 2
     dataset_seed: int = 42
     reserved_base_vocab_size: int = 50257
     vocab_padding_multiple: int = 8
@@ -143,6 +144,12 @@ class ExperimentConfig:
             )
         if self.phi <= 0:
             raise ValueError("phi must be positive")
+        if (
+            isinstance(self.num_hops, bool)
+            or not isinstance(self.num_hops, int)
+            or self.num_hops < 2
+        ):
+            raise ValueError("num_hops must be an integer >= 2")
         if self.num_entities <= 0 or self.num_relations <= 0:
             raise ValueError("num_entities and num_relations must be positive")
         if not (0 < self.out_degree <= self.num_relations):
@@ -151,6 +158,12 @@ class ExperimentConfig:
             raise ValueError("test_size must be non-negative")
         if self.block_size <= 0:
             raise ValueError("block_size must be positive")
+        if self.block_size < self.num_hops + 3:
+            raise ValueError(
+                "block_size must be at least num_hops + 3 to hold a complete "
+                f"composition example (got block_size={self.block_size}, "
+                f"num_hops={self.num_hops})"
+            )
         if self.hidden_dim <= 0 or self.num_layers <= 0 or self.num_heads <= 0:
             raise ValueError("hidden_dim, num_layers, and num_heads must be positive")
         if self.re_embed and not self.add_recurrence:
