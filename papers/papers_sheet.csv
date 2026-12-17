@@ -1,0 +1,56 @@
+Title,Status,Year,Conference,Priority,Tags,Notes
+Sample,Awaiting Review,2023,Archive,No Idea,"Task Vector, Diffusion, In-Context Learning, LLM, VLM",
+The Impact of Depth on Compositional Generalization in Transformer Language Models,Awaiting Review,2024,ACL,,,
+Making Transformers Solve Compositional Tasks,Awaiting Review,2022,ACL,,,
+The Devil is in the Detail: Simple Tricks Improve Systematic Generalization of Transformers,Awaiting Review,2021,EMNLP,,,
+What Algorithms can Transformers Learn? A Study in Length Generalization,Awaiting Reading,2024,ICLR,High,,
+Meta-Learning to Compositionally Generalize,Awaiting Review,2021,ACL,,,
+Towards Understanding the Relationship between In-context Learning and Compositional Generalization,Awaiting Review,2024,Archive,Low,,
+"Strassen Attention, Split VC Dimension and Compositionality in Transformers",Awaiting Reading,2025,NeurIPS,High,,Under
+Grounded Graph Decoding Improves Compositional Generalization in Question Answering,Awaiting Review,2021,EMNLP,,,
+Differentiable Tree Operations Promote Compositional Generalization,Awaiting Review,2023,ICML,Mid,,
+Neural-Symbolic Recursive Machine for Systematic Generalization,Awaiting Reading,2024,ICLR,Mid,,
+Neurosymbolic Grounding for Compositional World Models,Awaiting Reading,2024,ICLR,Mid,,
+SLOG: A Structural Generalization Benchmark for Semantic Parsing,Awaiting Review,2023,EMNLP,,,
+Systematic Generalization on gSCAN: What is Nearly Solved and What is Next?,Awaiting Review,2021,EMNLP,,,
+Learning to Substitute Components for Compositional Generalization,Awaiting Review,2025,Archive,Low,,
+WHEN DOES COMPOSITIONAL STRUCTURE YIELD COMPOSITIONAL GENERALIZATION? A KERNEL THEORY. ,Awaiting Reading,2025,ICLR,High,,
+LEARNING TO RECOMBINE AND RESAMPLE DATA FOR COMPOSITIONAL GENERALIZATION,Awaiting Review,2021,ICLR,,,
+Scaling can lead to compositional generalization,Presented,2025,NeurIPS,,,
+Strengthening Structural Inductive Biases by Pre-training to Perform Syntactic Transformations,Awaiting Review,2024,EMNLP,,,
+Representational Homomorphism Predicts and Improves Compositional Generalization In Transformer Language Mode,Awaiting Review,2025,Other,,,
+Complexity Control Facilitates Reasoning-Based Compositional Generalization in Transformers,Awaiting Review,2025,Other,,,
+On Provable Length and Compositional Generalization,Awaiting Reading,2025,ICLR,Mid,,Rejected
+Rule Extrapolation in Language Models: A Study of Compositional Generalization on OOD Prompts,Awaiting Reading,2024,NeurIPS,Mid,,
+"Compositional Reasoning with Transformers, RNNs, and Chain of Thought",Read,2025,NeurIPS,High,,
+Compositional Generalization from Learned Skills via CoT Training: A Theoretical and Structural Analysis for Reasoning,Awaiting Review,2026,ICLR,,,
+Geometric signatures of compositionality across a language model’s lifetime ,In Proposal,2025,ICLR,High,,Withdrawal
+Attention as a hypernetwork,In Proposal,2025,ICLR,High,,
+Sparse mixture-of-experts for compositional generalization: Empirical evidence and theoretical foundations of optimal sparsity,In Proposal,2026,Other,,,
+A systematic study of compositional syntactic transformer language models,In Proposal,2025,ACL,,,
+Block-operations: Using modular routing to improve compositional generalization,In Proposal,2024,ICLR,High,,Rejected
+Inducing systematicity in transformers by attending to structurally quantized embeddings,In Proposal,2024,ACL,High,,
+Faith and fate: Limits of transformers on compositionality,In Proposal,2023,NeurIPS,High,,
+Discovering modular solutions that generalize compositionally,In Proposal,2024,ICLR,High,,
+Disentangled Representation Learning via Modular Compositional Bias,Awaiting Reading,2025,NeurIPS,High,,
+Understanding Transformer Reasoning Capabilities via Graph Algorithms,Awaiting Reading,2024,NeurIPS,High,,
+When Can Transformers Count to n?,Awaiting Review,2025,ICLR,,,Rejected
+Quality over Quantity in Attention Layers: When Adding More Heads Hurts,Awaiting Reading,2025,ICLR,High,,
+"Transformers, Parallel Computation, and Logarithmic Depth",Awaiting Reading,2023,ICML,High,,Spotloght
+A Little Depth Goes a Long Way: The Expressive Power of Log-Depth Transformers,Awaiting Reading,2025,NeurIPS,High,,
+Chain of Thought Empowers Transformers to Solve Inherently Serial Problems,Awaiting Review,2024,ICLR,Mid,,
+Towards Revealing the Mystery behind Chain of Thought: A Theoretical Perspective,Awaiting Review,2023,NeurIPS,High,,Oral
+Compositional Generalization through Gradient Search in Nonparametric Latent Space,Awaiting Reading,2026,ICLR,High,,
+Generalization in LLM Problem Solving: The Case of the Shortest Path,Awaiting Reading,2025,NeurIPS,Mid,,
+In-Context Compositional Learning vis Sparse Coding Transformer,Awaiting Review,2025,NeurIPS,,,
+When can in-context learning generalize out of task distribution?,Awaiting Review,2025,ICML,,,
+Representational Strengths and Limitations of Transformers,Awaiting Reading,2023,NeurIPS,High,,
+Identifiable Object-Centric Representation Learning via Probabilistic Slot Attention,Awaiting Reading,2024,NeurIPS,Mid,,
+ Object-Centric Learning with Slot Attention ,Awaiting Reading,2020,NeurIPS,Mid,,
+Provable Compositional Generalization for Object-Centric Learning,Awaiting Reading,2024,ICLR,High,,Oral
+Learning to Compose: Improving Object Centric Learning by Injecting Compositionality,Awaiting Review,2024,ICLR,,,
+CARMA: Enhanced Compositionality in LLMs via Advanced Regularisation and Mutual Information Alignment,Awaiting Review,2025,ACL,,,
+Multi-Head Low-Rank Attention,Rejected,2026,ICLR,Low,,
+How to Capture Higher-order Correlations? Generalizing Matrix Softmax Attention to Kronecker Computation,Awaiting Reading,2024,ICLR,High,,spotlight
+The Power of Power Law: Asymmetry Enables Compositional Reasoning,,,,,,
+Complexity Control Facilitates Reasoning-Based Compositional Generalization in Transformers ,,,,,,

@@ -24,7 +24,7 @@ Two prongs share one library, `compgen/`:
 | `notebooks/` | Match3 notebooks comparing Strassen vs. softmax attention |
 | `notes/` | Research notes (Obsidian markdown) |
 | `documents/` | Thesis-authored PDFs (proposal, thesis draft) |
-| `papers/` | Literature: paper summaries, metadata, and PDFs |
+| `papers/` | Literature: paper summaries, metadata, and PDFs; `papers_sheet.csv` mirrors the shared [papers Google Sheet](https://docs.google.com/spreadsheets/d/1TycjNFKNoq5uzxdO63uhjv4kdDDkb9v7qF9FQlV8Hoo/edit?usp=sharing) |
 | `presentations/` | Slide decks |
 | `openspec/` | OpenSpec planning (active changes + specs) |
 
