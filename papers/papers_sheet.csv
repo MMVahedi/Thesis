@@ -92,3 +92,4 @@ Do World Models Learn Global Understanding?,Awaiting Reading,2026,Archive,Mid,"C
 From Copying to Composition: How Language Models Develop In-Context Learning,Awaiting Reading,2026,Archive,Mid,"ICL, Compositionality",
 Delayed Robustness Is Not Grokking,Awaiting Reading,2026,Archive,Low,Grokking,Cautionary: delayed emergence can be an optimizer artifact
 Algebraic Generalization through Coherent Bridges: Grokking as a Delayed Regime,Awaiting Reading,2026,Archive,Low,"Grokking, Theory",
+The Coverage Principle: A Framework for Understanding Compositional Generalization,Awaiting Reading,2026,ICLR,High,"Compositional Generalization, In-Context Learning, LLMs, Coverage, Theory",v2+ retitled: Characterizing Pattern Matching and Its Limits on Compositional Task Structures; anchor for new LLM ICL branch
