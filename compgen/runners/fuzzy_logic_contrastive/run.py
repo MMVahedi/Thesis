@@ -97,17 +97,15 @@ def sample_batches(generator, config, split, count, device, batch_offset: int = 
     ]
 
 
-def train_batch_stream(generator, config, device, total_steps):
+def train_batch_stream(generator, config, device, max_steps):
     """Yield fresh training batches on the fly for step-based training.
 
-    Each step samples a new batch from the generator using a fixed per-batch
-    seed, avoiding materializing the multi-million-example reference budget.
+    Each step samples a new batch from the generator using a fixed per-step
+    seed, avoiding materializing the full training budget in memory.
     """
-    steps_per_epoch = config.steps_per_epoch
-    for step in range(total_steps):
-        index = step % steps_per_epoch
+    for step in range(max_steps):
         yield generator.sample(
-            config.batch_size, config.seq_len, "train", index, device
+            config.batch_size, config.seq_len, "train", step, device
         )
 
 
@@ -292,7 +290,7 @@ def run_variant(
     torch.set_num_threads(1)
     set_seed(config.seed)
     generator = build_generator(config)
-    total_steps = config.total_steps
+    total_steps = config.max_steps
     # Periodic evaluation sets for training curves: fresh batches from the
     # train split (held-out from the training stream only by seed offset) and
     # from the held-out test split.
@@ -328,11 +326,9 @@ def run_variant(
                     "contrastive_representation": config.contrastive_representation,
                     "positive_match": config.positive_match,
                     "task": config.task,
-                    "num_train": config.num_train,
+                    "max_steps": config.max_steps,
                     "num_eval": config.num_eval,
                     "batch_size": config.batch_size,
-                    "epochs": config.epochs,
-                    "total_steps": total_steps,
                     "seq_len": config.seq_len,
                     "frac_test": config.frac_test,
                     "frac_ood_conj": config.frac_ood_conj,
@@ -419,7 +415,7 @@ def run_variant(
             for key, value in split_metrics.items():
                 metrics[f"{split}_{key}"] = value
         metrics["train_loss"] = result.history[-1].train_loss if result.history else float("nan")
-        metrics["total_steps"] = total_steps
+        metrics["max_steps"] = config.max_steps
         metrics["attention_type"] = variant.attention_type
         metrics["lambda_contrastive"] = variant.lambda_contrastive
         metrics["contrastive_representation"] = config.contrastive_representation

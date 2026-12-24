@@ -109,11 +109,11 @@ fuzzy-logic setup: the `logic_4var_2term` task, 50,000 optimizer steps at batch
 size 128 (6,400,000 training examples), 8 attention heads with total query/key
 and value widths of 16 (2 per head), a 256-wide feed-forward block, AdamW with
 selective weight decay, and a linear warmup followed by cosine decay. It SHALL
-expose its task, dataset size, batch size, number of epochs, sequence length,
-function split fractions, model widths, learning rate, weight decay, warmup
-steps, evaluation and history cadence, contrastive coefficient, contrastive
-representation, temperature, positive-matching mode, and seed as configuration
-rather than hard-coding them.
+expose its task, training step budget (`max_steps`), evaluation size, batch
+size, sequence length, function split fractions, model widths, learning rate,
+weight decay, warmup steps, evaluation and history cadence, contrastive
+coefficient, contrastive representation, temperature, positive-matching mode,
+and seed as configuration rather than hard-coding them.
 The positive-matching mode SHALL select how term identity defines positive pairs
 (any position by default, or the same column index of the term-identifier
 sequence) and SHALL be passed through to the loss for every model with a
@@ -125,7 +125,7 @@ parameters.
 - **THEN** it uses `logic_4var_2term`, a total budget of 50,000 steps at batch size 128, per-head Q/K and V widths of 2, feed-forward width 256, and the reference warmup/cosine schedule and selective weight decay
 
 #### Scenario: Configuration is adjustable
-- **WHEN** the task, dataset size, batch size, epochs, sequence length, function split fractions, model widths, learning rate, weight decay, warmup steps, evaluation or history cadence, contrastive coefficient, contrastive representation, temperature, positive-matching mode, or seed is supplied
+- **WHEN** the task, training step budget, evaluation size, batch size, sequence length, function split fractions, model widths, learning rate, weight decay, warmup steps, evaluation or history cadence, contrastive coefficient, contrastive representation, temperature, positive-matching mode, or seed is supplied
 - **THEN** the experiment uses the supplied values
 
 #### Scenario: The representation is configurable
@@ -142,10 +142,10 @@ parameters.
 
 ### Requirement: Reference training budget, optimizer, and schedule
 
-The experiment SHALL train for `epochs × (num_train // batch_size)` optimizer
-steps, defaulting to 50,000 steps with training batches streamed on the fly from
-the data generator rather than pre-materialized. Training SHALL use AdamW with
-weight decay applied only to parameters with at least two dimensions (biases and
+The experiment SHALL train for exactly `max_steps` optimizer steps, defaulting
+to 50,000 steps with training batches streamed on the fly from the data
+generator rather than pre-materialized. Training SHALL use AdamW with weight
+decay applied only to parameters with at least two dimensions (biases and
 LayerNorm parameters exempt) and, when scheduling is enabled, a per-optimizer-
 step schedule with linear warmup from zero over `warmup_steps` followed by
 cosine decay toward 0.1× the base learning rate. Evaluation and history cadence

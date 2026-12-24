@@ -25,7 +25,7 @@ Examples::
     python scripts/sweep_fuzzy_logic.py --sweep-name contrastive_v1
 
     # a smoke test of the first two combinations
-    python scripts/sweep_fuzzy_logic.py --max-runs 2 --epochs 1
+    python scripts/sweep_fuzzy_logic.py --max-runs 2 --max-steps 50
 
     # supply your own axes
     python scripts/sweep_fuzzy_logic.py --grid-json my_grid.json
@@ -85,7 +85,7 @@ _LEADING_COLUMNS = [
     "weight_decay",
     "use_scheduler",
     "task",
-    "epochs",
+    "max_steps",
     "seed",
     "test_mse",
     "test_r2",
@@ -153,10 +153,9 @@ def _describe(overrides: Mapping[str, Any]) -> str:
 def build_base_config(args: argparse.Namespace) -> ExperimentConfig:
     return ExperimentConfig(
         task=args.task,
-        num_train=args.num_train,
+        max_steps=args.max_steps,
         num_eval=args.num_eval,
         batch_size=args.batch_size,
-        epochs=args.epochs,
         seq_len=args.seq_len,
         seed=args.seed,
         device=args.device,
@@ -289,10 +288,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     # Fixed (non-swept) experiment settings applied to every combination.
     parser.add_argument("--task", default=defaults.task)
-    parser.add_argument("--num-train", type=int, default=defaults.num_train)
+    parser.add_argument("--max-steps", type=int, default=defaults.max_steps)
     parser.add_argument("--num-eval", type=int, default=defaults.num_eval)
     parser.add_argument("--batch-size", type=int, default=defaults.batch_size)
-    parser.add_argument("--epochs", type=int, default=defaults.epochs)
     parser.add_argument("--seq-len", type=int, default=defaults.seq_len)
     parser.add_argument("--seed", type=int, default=defaults.seed)
     parser.add_argument("--device", default=defaults.device)

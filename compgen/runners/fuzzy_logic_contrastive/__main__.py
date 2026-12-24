@@ -31,10 +31,9 @@ def build_parser() -> argparse.ArgumentParser:
         "response-token attention-code contrastive term, on the fuzzy-logic task.",
     )
     parser.add_argument("--task", default=defaults.task)
-    parser.add_argument("--num-train", type=int, default=defaults.num_train)
+    parser.add_argument("--max-steps", type=int, default=defaults.max_steps)
     parser.add_argument("--num-eval", type=int, default=defaults.num_eval)
     parser.add_argument("--batch-size", type=int, default=defaults.batch_size)
-    parser.add_argument("--epochs", type=int, default=defaults.epochs)
     parser.add_argument(
         "--lambda-contrastive", type=float, default=defaults.lambda_contrastive
     )
@@ -115,10 +114,9 @@ def build_parser() -> argparse.ArgumentParser:
 def config_from_args(args: argparse.Namespace) -> ExperimentConfig:
     return ExperimentConfig(
         task=args.task,
-        num_train=args.num_train,
+        max_steps=args.max_steps,
         num_eval=args.num_eval,
         batch_size=args.batch_size,
-        epochs=args.epochs,
         lambda_contrastive=args.lambda_contrastive,
         temperature=args.temperature,
         contrastive_representation=args.contrastive_representation,

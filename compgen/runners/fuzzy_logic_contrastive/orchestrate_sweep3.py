@@ -17,13 +17,13 @@ REPO = Path("/home/mahdi/Workspace/Thesis")
 RESULTS = REPO / "results/fuzzy_logic_contrastive/sweeps3"
 LOG_DIR = Path("/tmp/opencode/sweep3_runs")
 
-COMMON8 = ["--epochs", "200", "--batch-size", "64", "--num-train", "2000",
+COMMON8 = ["--max-steps", "6200", "--batch-size", "64",
            "--num-eval", "1000", "--quiet", "--no-track", "--parallel", "8",
            "--pca-samples", "256"]
-COMMON4 = ["--epochs", "200", "--batch-size", "64", "--num-train", "2000",
+COMMON4 = ["--max-steps", "6200", "--batch-size", "64",
            "--num-eval", "1000", "--quiet", "--no-track", "--parallel", "4",
            "--pca-samples", "256"]
-COMMON2 = ["--epochs", "200", "--batch-size", "64", "--num-train", "2000",
+COMMON2 = ["--max-steps", "6200", "--batch-size", "64",
            "--num-eval", "1000", "--quiet", "--no-track", "--parallel", "2",
            "--pca-samples", "256"]
 
@@ -108,7 +108,7 @@ define("temperature3", "T0.5_lam0.1_s2025",
 # --- G: data scale ---
 for n in [4000, 8000]:
     define("data_scale3", f"n{n}_lam0.05_s2025",
-           lambda_contrastive=0.05, num_train=n, seed=2025)
+           lambda_contrastive=0.05, max_steps=200 * (n // 64), seed=2025)
 
 # --- H: batch size / pool size ---
 define("batch_size3", "b16_lam0.05_s2024",

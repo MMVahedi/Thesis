@@ -17,9 +17,8 @@ RESULTS = REPO / "results/fuzzy_logic_contrastive/sweeps"
 LOG_DIR = Path("/tmp/opencode/sweep_runs")
 
 COMMON = [
-    "--epochs", "200",
+    "--max-steps", "6200",
     "--batch-size", "64",
-    "--num-train", "2000",
     "--num-eval", "1000",
     "--quiet",
     "--no-track",
@@ -78,7 +77,7 @@ def build_runs() -> list:
     # E6: data scale
     for lam in [0.05, 0.1]:
         define("data_scale", f"8k_lam{lam}_s2024",
-               lambda_contrastive=lam, num_train=8000, seed=2024)
+               lambda_contrastive=lam, max_steps=25000, seed=2024)
     # E7: batch size
     for b in [32, 128]:
         define("batch_size", f"b{b}_lam0.05_s2024",

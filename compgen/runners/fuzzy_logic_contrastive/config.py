@@ -47,13 +47,13 @@ class Variant:
 class ExperimentConfig:
     """Configuration for the fuzzy-logic contrastive comparison."""
 
-    # Reference task and dataset size: 50,000 optimizer steps of batch size 128
-    # (~6.4M examples). Training batches are streamed on the fly.
+    # Reference task and training budget: 50,000 optimizer steps at batch size
+    # 128. Training batches are streamed on the fly, so no fixed training-set
+    # sample count is materialized.
     task: str = "logic_4var_2term"
-    num_train: int = 6_400_000
+    max_steps: int = 50_000
     num_eval: int = 16_000
     batch_size: int = 128
-    epochs: int = 1
     seq_len: int = 16
     # Reference function splits: half of in-distribution functions held out for
     # test, 25% of conjunctions held out for OOD.
@@ -120,8 +120,8 @@ class ExperimentConfig:
     # ``<run_name>.history.jsonl`` (one JSON object per recorded step). Disable
     # for metrics-only runs.
     save_history: bool = True
-    # Save a per-variant training-curve figure (train/test loss and accuracy
-    # per epoch) as ``<run_name>.png`` next to the metrics.
+    # Save a per-variant training-curve figure (train/test MSE and R² per
+    # recorded step) as ``<run_name>.png`` next to the metrics.
     plot: bool = True
     # Post-training PCA/t-SNE view of the final layer's response-token
     # attention (see pca.py, aligned with the "Attention as a Hypernetwork"
@@ -162,8 +162,8 @@ class ExperimentConfig:
             raise ValueError(
                 "lambda_contrastive must be positive so the four variants are distinct"
             )
-        if self.num_train <= 0 or self.num_eval <= 0 or self.epochs <= 0:
-            raise ValueError("num_train, num_eval, and epochs must be positive")
+        if self.max_steps <= 0 or self.num_eval <= 0:
+            raise ValueError("max_steps and num_eval must be positive")
         if self.eval_every_steps < 1 or self.record_every_steps < 1:
             raise ValueError("eval_every_steps and record_every_steps must be positive")
         if self.min_learning_rate is None:
@@ -180,8 +180,8 @@ class ExperimentConfig:
             raise ValueError("pca_samples must be non-negative (0 disables)")
         if self.batch_size < 2:
             raise ValueError("contrastive training requires batch_size >= 2")
-        if self.num_train // self.batch_size < 1 or self.num_eval // self.batch_size < 1:
-            raise ValueError("batch_size is larger than the training or evaluation set")
+        if self.num_eval // self.batch_size < 1:
+            raise ValueError("batch_size is larger than the evaluation set")
         if not self.attention_types:
             raise ValueError("at least one attention type is required")
         for name in self.attention_types:
@@ -206,14 +206,6 @@ class ExperimentConfig:
     @property
     def input_dim(self) -> int:
         return self.num_variables + 1
-
-    @property
-    def steps_per_epoch(self) -> int:
-        return self.num_train // self.batch_size
-
-    @property
-    def total_steps(self) -> int:
-        return self.epochs * self.steps_per_epoch
 
     def variants(self) -> List[Variant]:
         """The four model variants: each architecture at zero and positive λ."""
