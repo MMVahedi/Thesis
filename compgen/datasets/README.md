@@ -251,3 +251,104 @@ batch = generator.sample(batch_size=128, seq_len=16, split="train",
 
 Sampling is deterministic per `(split, batch_index, seed)`. Supported task
 configurations are listed in `TASKS`.
+
+## ICL Compositional Tasks (Coverage Principle)
+
+`generators/icl_composition.py` provides the four controlled compositional
+task structures of the coverage-principle paper (Chang et al., arXiv:2505.20278)
+as in-context-learning tasks: `TWO_HOP` (`t = f2(f1(x1, x2), x3)`),
+`PARALLEL_TWO_HOP` (`t = f3(f1(x1, x2), f2(x3, x4))`), `THREE_HOP`
+(`t = f3(f2(f1(x1, x2), x3), x4)`), and `NON_TREE`
+(`t = f2(f1(x1, x2), x2, x3)` — `x2` reaches the output through two paths).
+Each primitive function is a random mapping over the token set; a seeded
+fraction (`seen_ratio`, default `0.7`) of each function's domain is marked
+"seen".
+
+### Parameters (`generators/icl_composition.py:ICLTaskConfig`)
+
+| Field | Default | Description |
+| --- | --- | --- |
+| `structure` | `ICLTaskStructure.TWO_HOP` | One of `TWO_HOP`, `PARALLEL_TWO_HOP`, `THREE_HOP`, `NON_TREE` (typed enum, never a raw string). |
+| `token_set_size` | `8` | Token-set size. Tokens default to single characters from `A..Z`, then `a..z`, then `0..9` (tokenizer-friendly vs. the paper's `<t_0>` markers). |
+| `token_alphabet` | `None` | Optional explicit string of unique single-character tokens; must have at least `token_set_size` characters. |
+| `seen_ratio` | `0.7` | Fraction of each primitive function's domain marked seen. |
+| `demo_pool_size` | `64` | Candidate demonstration tuples whose primitive applications all use seen-domain inputs. |
+| `id_test_size` | `32` | Unseen in-domain combinations (all primitive applications seen, combination absent from the pool). |
+| `ood_test_size` | `32` | Out-of-coverage tuples with at least one unseen primitive application. |
+| `seed` | `42` | Seed for the deterministic local RNG. |
+| `max_enumeration` | `2000000` | Above this input-space size the generator switches from full enumeration to deterministic rejection sampling. |
+
+### Generating task files
+
+```python
+from compgen.datasets.generators.icl_composition import (
+    ICLCompositionGenerator,
+    ICLTaskConfig,
+    ICLTaskStructure,
+)
+
+config = ICLTaskConfig(
+    structure=ICLTaskStructure.TWO_HOP,  # or PARALLEL_TWO_HOP / THREE_HOP / NON_TREE
+    token_set_size=6,
+    seen_ratio=0.7,
+    demo_pool_size=24,
+    id_test_size=8,
+    ood_test_size=8,
+    seed=42,
+)
+data = ICLCompositionGenerator(config).generate()
+data.write("data/icl_composition_two_hop")
+# -> task.json + demonstrations.jsonl, id_test.jsonl, ood_test.jsonl
+```
+
+Each JSON Lines split starts with a `{"__meta__": ...}` header line; every
+record has `structure`, `inputs`, `output`, `intermediates` (the primitive
+outputs before the final output, in composition order, for chain-of-thought
+prompts), and `split`. `task.json` holds the token list, the primitive
+function tables plus their seen-domain inputs, and a summary of the config.
+`evaluate_task(structure, inputs, primitives)` evaluates the composed task
+for any input tuple.
+
+The generator is deterministic for a fixed config and seed, imports no
+torch, and raises when the requested split sizes cannot be filled for the
+chosen token-set size.
+
+### Coverage analysis (`datasets/coverage.py`)
+
+`coverage.py` is a task-agnostic, torch-free implementation of the coverage
+framework (Defs. 3.1/3.2 and Alg. 1 of arXiv:2505.20278) over observed
+`(inputs, output)` pairs of equal length:
+
+- **Functional k-equivalence**: subsequences `a, a'` at an index set `I` with
+  at least `k` distinct shared-complement co-occurrences in the observed set
+  and consistent outputs across every shared context.
+- **Substitution graph**: inputs connected when they share a complement and
+  their `I`-subsequences are functionally k-equivalent in the observed set.
+- **k-coverage**: inputs connected to at least one observed input; **k-cutoff**
+  for a query: the largest `k ∈ [1, max_k]` at which the query lies in
+  k-coverage (0 when outside 1-coverage, plus a `covered_at_k_max` flag when
+  still covered at the cap).
+
+```python
+from compgen.datasets.coverage import compute_coverage, compute_cutoffs
+
+observed = [
+    (("A", "C"), 0),
+    (("B", "C"), 0),
+    (("A", "D"), 1),
+    (("B", "D"), 1),
+    (("B", "E"), 1),
+]
+print(sorted(compute_coverage(observed, k=1)))
+# [('A', 'C'), ('A', 'D'), ('A', 'E'), ('B', 'C'), ('B', 'D'), ('B', 'E')]
+for item in compute_cutoffs(observed, [("A", "E"), ("A", "A")], max_k=4):
+    print(item)
+# QueryCoverage(query=('A', 'E'), k_cutoff=2, covered=True, covered_at_k_max=False)
+# QueryCoverage(query=('A', 'A'), k_cutoff=0, covered=False, covered_at_k_max=False)
+```
+
+`compute_coverage` and `compute_cutoffs` take an optional `sequence_length`
+(otherwise inferred and validated from the inputs and queries). The coverage
+is computed by a lazy breadth-first traversal of the substitution graph from
+the observed inputs rather than materialising the full input space, so it
+applies unchanged to any sequence length and token alphabet.
