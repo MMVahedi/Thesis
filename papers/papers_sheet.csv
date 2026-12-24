@@ -54,3 +54,37 @@ Multi-Head Low-Rank Attention,Rejected,2026,ICLR,Low,,
 How to Capture Higher-order Correlations? Generalizing Matrix Softmax Attention to Kronecker Computation,Awaiting Reading,2024,ICLR,High,,spotlight
 The Power of Power Law: Asymmetry Enables Compositional Reasoning,,,,,,
 Complexity Control Facilitates Reasoning-Based Compositional Generalization in Transformers ,,,,,,
+"Loop, Think, & Generalize: Implicit Reasoning in Recurrent-Depth Transformers",Awaiting Reading,2026,COLM,High,"Grokking, Systematic Generalization, Recurrence","Three-stage grokking; matches long-horizon runs"
+The Geometric Origin of Grokking: Accelerating Generalization via Active Structural Reorganization,Awaiting Reading,2026,ICML,High,"Grokking, Representation Learning","R2G repulsion loss accelerates grokking; parallel to contrastive term"
+Are UFOs Real? Introducing Unified Factored Organizers,Awaiting Reading,2026,Archive,High,"Grokking, Auxiliary Loss, Representation Learning","Auxiliary representation loss speeds grokking 10-100x"
+Depth Is Not Enough: Compositional Generalization in Looped Transformers,Awaiting Reading,2026,Archive,High,"Attention Patterns, Compositional Generalization","Operand-locating attention is the bottleneck; extra depth does not help"
+Subspace Crystallization in Grokking: Rank Compression Tracks the Phase Transition,Awaiting Reading,2026,Archive,High,"Grokking, Low-Rank","Rank compression is signature not cause; relevant to multi-term attention"
+TPR-Attention for Combinatorial Generalization,Awaiting Reading,2026,ICLR Workshop,High,"Structured Attention, Compositional Generalization","Tensor-product attention; closest cousin to multi-term attention"
+How Few-Shot Examples Add Up: A Causal Decomposition of Function Vectors in In-Context Learning,Awaiting Reading,2026,ICML,High,"Function Vectors, ICL, Attention","FVs are additive and composable; QK routing dominates contextualization"
+Linear Attention Has Superlinear Capacity,Awaiting Reading,2026,Archive,High,"Linear Attention, Theory","Hebbian linear attention retrieves superlinearly many associations"
+Grokked Transformers are Implicit Reasoners: A Mechanistic Journey to the Edge of Generalization,Awaiting Reading,2024,NeurIPS,High,"Grokking, Compositional Reasoning","Extended training yields implicit compositional reasoning circuits"
+Learning to grok: Emergence of in-context learning and skill composition in modular arithmetic tasks,Awaiting Reading,2024,NeurIPS,High,"Grokking, ICL, Skill Composition",Oral
+Dynamic Inference with Neural Interpreters,Awaiting Reading,2021,NeurIPS,Mid,"Modular Routing, Attention",
+The Neural Data Router: Adaptive Control Flow in Transformers Improves Systematic Generalization,Awaiting Reading,2022,ICLR,Mid,"Routing, Systematic Generalization",
+Systematic Generalization with Edge Transformers,Awaiting Reading,2021,NeurIPS,Mid,"Triangular Attention, Systematic Generalization",
+Layer-wise Representation Fusion for Compositional Generalization,Awaiting Reading,2024,AAAI,Mid,"Attention, Representations",
+Analyzing the Inner Workings of Transformers in Compositional Generalization,Awaiting Reading,2025,NAACL,Mid,"Interpretability, Subnetworks",
+An explainable transformer circuit for compositional generalization,Awaiting Reading,2025,Archive,Mid,"Interpretability, Circuit",
+When and How Does CLIP Enable Domain and Compositional Generalization?,Awaiting Reading,2025,ICML,Mid,"Contrastive Learning, Compositional Generalization",Spotlight
+Grokking as a Subspace Search: Computing the Destination Before Training,Awaiting Reading,2026,Archive,Mid,"Grokking, Theory",
+Grokking Can Be Steered: Selecting Desirable Solutions By Choice Of Learning Rule,Awaiting Reading,2026,Archive,Mid,"Grokking, Optimizer, Circuits",
+Dissecting Geometric Constraints in Grokking: Interaction-Dependent Acceleration in Modular Arithmetic,Awaiting Reading,2026,Archive,Mid,"Grokking, Normalization",
+Functorial Neural Architectures from Higher Inductive Types,Awaiting Reading,2026,Archive,Mid,"Theory, Architecture","Proves softmax attention cannot satisfy strict monoidal composition"
+ORION: Exact Canonical-State Supervision for Systematic Generalization in Transformers,Awaiting Reading,2026,Archive,Mid,"Auxiliary Supervision, Systematic Generalization",
+PoFormer: Recurrent Pointer Addressing for Length Generalization,Awaiting Reading,2026,NeurIPS,Mid,"Attention Heads, Length Generalization","PriGM workshop spotlight"
+Evaluating Compositional Generalization in Transformers: The Role of Composition Equivalence and Module Coverage,Awaiting Reading,2026,NeurIPS,Mid,"Benchmark, Compositional Generalization","Datasets and Benchmarks track; split-design pitfalls"
+Causality ≠ Invariance: Function and Concept Vectors in LLMs,Awaiting Reading,2026,ICLR,Mid,"Function Vectors, ICL",
+How can embedding models bind concepts?,Awaiting Reading,2026,ICML,Mid,"Binding, Compositional Generalization",
+A Circuit for In-Context Learning,Awaiting Reading,2026,Archive,Mid,"ICL, Circuit, Interpretability",
+AlgoTrace: Algorithmic Primitives and Compositional Geometry of Reasoning in Language Models,Awaiting Reading,2025,Archive,Mid,"Function Vectors, Compositionality",
+Lie Generation and Optimal-Depth Representation for Unnormalized Linear Attention,Awaiting Reading,2026,Archive,Mid,"Linear Attention, Theory",
+No Hard Negatives Required: Concept Centric Learning Leads to Compositionality without Degrading Zero-shot Capabilities of Contrastive Models,Awaiting Reading,2026,CVPR,Mid,"Contrastive Learning, Compositionality","Auxiliary contrastive losses yield compositionality; Method 1 precedent"
+Do World Models Learn Global Understanding?,Awaiting Reading,2026,Archive,Mid,"Compositional Training, World Models",
+From Copying to Composition: How Language Models Develop In-Context Learning,Awaiting Reading,2026,Archive,Mid,"ICL, Compositionality",
+Delayed Robustness Is Not Grokking,Awaiting Reading,2026,Archive,Low,"Grokking","Cautionary: delayed emergence can be an optimizer artifact"
+Algebraic Generalization through Coherent Bridges: Grokking as a Delayed Regime,Awaiting Reading,2026,Archive,Low,"Grokking, Theory",
