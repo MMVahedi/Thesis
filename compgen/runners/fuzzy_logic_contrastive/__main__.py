@@ -5,7 +5,8 @@ Run with::
     python -m compgen.runners.fuzzy_logic_contrastive
 
 All fields of :class:`~compgen.runners.fuzzy_logic_contrastive.config.ExperimentConfig`
-that shape a run are exposed as flags; the small defaults are used when omitted.
+that shape a run are exposed as flags; the reference defaults are used when
+omitted.
 ``--positive-match`` selects how term identity defines positive pairs in the
 contrastive loss: ``any`` (default) counts pairs sharing at least one term at
 any position, ``same_position`` requires a shared term at the same column index
@@ -56,6 +57,15 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--seed", type=int, default=defaults.seed)
     parser.add_argument("--device", default=defaults.device)
     parser.add_argument("--output-dir", default=defaults.output_dir)
+    parser.add_argument("--learning-rate", type=float, default=defaults.learning_rate)
+    parser.add_argument("--weight-decay", type=float, default=defaults.weight_decay)
+    parser.add_argument("--warmup-steps", type=int, default=defaults.warmup_steps)
+    parser.add_argument(
+        "--eval-every-steps", type=int, default=defaults.eval_every_steps
+    )
+    parser.add_argument(
+        "--record-every-steps", type=int, default=defaults.record_every_steps
+    )
     parser.add_argument(
         "--attention-types",
         nargs="+",
@@ -71,6 +81,10 @@ def build_parser() -> argparse.ArgumentParser:
         "default: 256)",
     )
     parser.add_argument("--seq-len", type=int, default=defaults.seq_len)
+    parser.add_argument("--frac-test", type=float, default=defaults.frac_test)
+    parser.add_argument(
+        "--frac-ood-conj", type=float, default=defaults.frac_ood_conj
+    )
     parser.add_argument("--num-heads", type=int, default=defaults.num_heads)
     parser.add_argument("--num-layers", type=int, default=defaults.num_layers)
     parser.add_argument(
@@ -86,7 +100,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--quiet",
         action="store_true",
-        help="disable the per-epoch progress bar and summary lines",
+        help="disable the training progress bar and summary lines",
     )
     parser.add_argument(
         "--parallel",
@@ -112,6 +126,11 @@ def config_from_args(args: argparse.Namespace) -> ExperimentConfig:
         seed=args.seed,
         device=args.device,
         output_dir=args.output_dir,
+        learning_rate=args.learning_rate,
+        weight_decay=args.weight_decay,
+        warmup_steps=args.warmup_steps,
+        eval_every_steps=args.eval_every_steps,
+        record_every_steps=args.record_every_steps,
         attention_types=tuple(args.attention_types),
         track=not args.no_track,
         plot=not args.no_plots,
@@ -119,6 +138,8 @@ def config_from_args(args: argparse.Namespace) -> ExperimentConfig:
         max_parallel_variants=args.parallel,
         pca_samples=args.pca_samples,
         seq_len=args.seq_len,
+        frac_test=args.frac_test,
+        frac_ood_conj=args.frac_ood_conj,
         num_heads=args.num_heads,
         num_layers=args.num_layers,
     )

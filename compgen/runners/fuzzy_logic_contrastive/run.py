@@ -1,20 +1,23 @@
 """Orchestration for the fuzzy-logic four-model contrastive experiment.
 
 Builds the on-the-fly dataset and each model variant, trains through
-``compgen.training.fit``, evaluates the reference splits, writes a per-variant
-metrics JSON, and records each run through ``compgen.tracking``. After
-evaluation each variant also gets post-training PCA and t-SNE figures of the
-final layer's response-token attention code (see ``pca.py``; aligned with the
-reference "Attention as a Hypernetwork" latent-code analysis), gated by
-``pca_samples``.
+``compgen.training.fit_steps`` with reference-scale step-based training, evaluates
+the reference splits, writes a per-variant metrics JSON, and records each run
+through ``compgen.tracking``. After evaluation each variant also gets
+post-training PCA and t-SNE figures of the final layer's response-token
+attention code (see ``pca.py``; aligned with the reference "Attention as a
+Hypernetwork" latent-code analysis), gated by ``pca_samples``.
 
-The schedule is stepped once per epoch by the training engine (see the change's
-design.md): the reference's per-step warmup/cosine schedule is approximated at
-epoch granularity, which is immaterial for the small single-epoch default.
+Training batches are streamed on the fly from the generator instead of being
+pre-sampled, so the reference budget (50,000 steps at batch size 128) runs in
+constant memory. The learning-rate schedule is the reference per-step linear
+warmup followed by cosine decay, and weight decay applies selectively to 2-D
+weights only.
 """
 
 import json
 import logging
+import math
 import os
 import random
 import uuid
@@ -45,7 +48,7 @@ from compgen.runners.fuzzy_logic_contrastive.step import (
     make_eval_step_fn,
     make_step_fn,
 )
-from compgen.training import fit
+from compgen.training import fit_steps
 
 _SPLITS = ("train", "test", "id", "ood")
 
@@ -77,7 +80,11 @@ def set_seed(seed: int) -> None:
 
 def build_generator(config: ExperimentConfig) -> FuzzyLogicOnlineGenerator:
     return FuzzyLogicOnlineGenerator(
-        config.num_variables, config.num_terms, seed=config.seed
+        config.num_variables,
+        config.num_terms,
+        frac_test=config.frac_test,
+        frac_ood_conj=config.frac_ood_conj,
+        seed=config.seed,
     )
 
 
@@ -88,6 +95,20 @@ def sample_batches(generator, config, split, count, device, batch_offset: int = 
         )
         for index in range(count)
     ]
+
+
+def train_batch_stream(generator, config, device, total_steps):
+    """Yield fresh training batches on the fly for step-based training.
+
+    Each step samples a new batch from the generator using a fixed per-batch
+    seed, avoiding materializing the multi-million-example reference budget.
+    """
+    steps_per_epoch = config.steps_per_epoch
+    for step in range(total_steps):
+        index = step % steps_per_epoch
+        yield generator.sample(
+            config.batch_size, config.seq_len, "train", index, device
+        )
 
 
 def build_model(config: ExperimentConfig, attention_type: str, device) -> FuzzyLogicModel:
@@ -125,40 +146,75 @@ def build_model(config: ExperimentConfig, attention_type: str, device) -> FuzzyL
 
 
 def build_optimizer(model: torch.nn.Module, config: ExperimentConfig):
-    # Ideally weight decay is applied selectively: 1-D parameters (biases and
-    # LayerNorm gains) are left undecayed, since shrinking a bias or a norm
-    # gain toward zero is not regularization we want, while >=2-D weight
-    # matrices are decayed. AdamW is used precisely because it decouples the
-    # decay from the gradient update, which is what makes a per-group
-    # `weight_decay` behave as intended. This split is kept here for reference
-    # but is currently NOT used: we decay every parameter uniformly for now.
-    # decay, no_decay = [], []
-    # for parameter in model.parameters():
-    #     (no_decay if parameter.ndim == 1 else decay).append(parameter)
-
-    return torch.optim.AdamW(
-        model.parameters(),
-        lr=config.learning_rate,
-        weight_decay=config.weight_decay,
-    )
+    # Reference selective weight decay: decay only >=2-D weight matrices and
+    # exempt 1-D parameters (biases and LayerNorm gains/biases). AdamW keeps
+    # the decay decoupled from the gradient update.
+    decay, no_decay = [], []
+    for parameter in model.parameters():
+        (no_decay if parameter.ndim == 1 else decay).append(parameter)
+    groups = []
+    if decay:
+        groups.append({"params": decay, "weight_decay": config.weight_decay})
+    if no_decay:
+        groups.append({"params": no_decay, "weight_decay": 0.0})
+    return torch.optim.AdamW(groups, lr=config.learning_rate)
 
 
-def build_scheduler(optimizer, config: ExperimentConfig):
-    """Cosine LR decay; only constructed when ``config.use_scheduler`` is True."""
-    return torch.optim.lr_scheduler.CosineAnnealingLR(
-        optimizer, T_max=max(config.epochs, 1), eta_min=config.min_learning_rate
-    )
+def learning_rate_at(step, total_steps, peak_lr, warmup_steps, min_lr):
+    """Reference per-step LR: linear warmup then cosine decay to ``min_lr``.
+
+    Mirrors the reference schedule (Optax counts warmup inside decay_steps):
+    linear warmup from 0 to ``peak_lr`` over the first ``warmup_steps``, then
+    cosine decay toward ``min_lr``.
+    """
+    if warmup_steps > 0 and step < warmup_steps:
+        return peak_lr * step / max(1, warmup_steps)
+    reference_decay_steps = total_steps - warmup_steps
+    progress = (step - warmup_steps) / max(1, reference_decay_steps - warmup_steps)
+    progress = min(max(progress, 0.0), 1.0)
+    return min_lr + (peak_lr - min_lr) * 0.5 * (1.0 + math.cos(math.pi * progress))
+
+
+def build_scheduler(optimizer, config: ExperimentConfig, total_steps: int):
+    """Reference per-step warmup + cosine schedule; ``None`` when disabled."""
+    if not config.use_scheduler:
+        return None
+    peak_lr = config.learning_rate
+    if peak_lr <= 0:
+        raise ValueError("learning_rate must be positive")
+    if not 0 <= config.min_learning_rate <= peak_lr:
+        raise ValueError("min_learning_rate must be in [0, learning_rate]")
+
+    def factor(step: int) -> float:
+        return (
+            learning_rate_at(
+                step,
+                total_steps,
+                peak_lr,
+                config.warmup_steps,
+                config.min_learning_rate,
+            )
+            / peak_lr
+        )
+
+    return torch.optim.lr_scheduler.LambdaLR(optimizer, lr_lambda=factor)
 
 
 def evaluate_split(model, generator, config, split, device, lambda_contrastive) -> dict:
-    """Regression + contrastive metrics for one split, mirroring the reference."""
+    """Regression + contrastive metrics for one split.
+
+    Primary metrics are MSE/RMSE and within-0.05 accuracy; R² is computed over
+    the full split (1 - SSE/SST) rather than per example, avoiding blow-ups on
+    sequences whose targets have near-zero variance.
+    """
     model.eval()
     match_position = config.positive_match == "same_position"
     steps = config.num_eval // config.batch_size
     totals = {
         "mse": 0.0,
         "mae": 0.0,
-        "r2": 0.0,
+        "sum_y": 0.0,
+        "sum_y2": 0.0,
         "within_005_accuracy": 0.0,
         "contrastive_loss": 0.0,
         "avg_positive_partners": 0.0,
@@ -176,20 +232,23 @@ def evaluate_split(model, generator, config, split, device, lambda_contrastive) 
                 match_position,
             )
             error = (output.prediction - output.target).squeeze(-1)
+            target = batch.y.squeeze(-1)
             seen += error.numel()
             totals["mse"] += float(error.square().sum())
             totals["mae"] += float(error.abs().sum())
-            totals["r2"] += float(
-                (1.0 - error.square() / batch.base_mse.clamp_min(1e-12)).sum()
-            )
+            totals["sum_y"] += float(target.sum())
+            totals["sum_y2"] += float(target.square().sum())
             totals["within_005_accuracy"] += float((error.abs() <= 0.05).sum())
             totals["contrastive_loss"] += float(output.contrastive_loss)
             totals["avg_positive_partners"] += float(output.average_positives)
 
+    mse = totals["mse"] / seen
+    sst = totals["sum_y2"] - (totals["sum_y"] ** 2) / seen
     metrics = {
-        "mse": totals["mse"] / seen,
+        "mse": mse,
+        "rmse": math.sqrt(mse),
         "mae": totals["mae"] / seen,
-        "r2": totals["r2"] / seen,
+        "r2": 1.0 - totals["mse"] / max(sst, 1e-12),
         "within_005_accuracy": totals["within_005_accuracy"] / seen,
         "contrastive_loss": totals["contrastive_loss"] / steps,
         "avg_positive_partners": totals["avg_positive_partners"] / steps,
@@ -202,17 +261,22 @@ def _loggable(metrics: dict) -> dict:
 
 
 def _write_history(history, path: Path) -> None:
-    """Write the per-epoch training history as one JSON object per line.
+    """Write the step-based training history as one JSON object per line.
 
-    Each line carries the epoch index, the epoch's mean training loss, the
-    training step metrics, and (when present) that epoch's evaluation metrics.
+    Each line carries the optimizer step, that step's training loss, the step
+    metrics, and (when present) evaluation metrics from that step. Older
+    epoch-based records with an ``epoch`` attribute are still supported.
     """
     with path.open("w") as stream:
         for record in history:
-            row = {"epoch": record.epoch, "train_loss": record.train_loss}
+            row = {"train_loss": record.train_loss}
+            if hasattr(record, "step"):
+                row["step"] = record.step
+            else:
+                row["epoch"] = record.epoch
             row.update(record.train_metrics)
             if record.eval_metrics is not None:
-                row.update({f"eval_{key}": value for key, value in record.eval_metrics.items()})
+                row.update({key: value for key, value in record.eval_metrics.items()})
             stream.write(json.dumps(row, sort_keys=True) + "\n")
 
 
@@ -228,11 +292,9 @@ def run_variant(
     torch.set_num_threads(1)
     set_seed(config.seed)
     generator = build_generator(config)
-    train_batches = sample_batches(
-        generator, config, "train", config.num_train // config.batch_size, device
-    )
-    # Per-epoch evaluation sets for the training curves: fresh batches from the
-    # train split (held-out from training sampling only by seed offset) and
+    total_steps = config.total_steps
+    # Periodic evaluation sets for training curves: fresh batches from the
+    # train split (held-out from the training stream only by seed offset) and
     # from the held-out test split.
     train_eval_batches = sample_batches(
         generator, config, "train", config.num_eval // config.batch_size, device,
@@ -250,8 +312,7 @@ def run_variant(
     )
     eval_step = make_eval_step_fn()
     optimizer = build_optimizer(model, config)
-    # Fixed learning rate by default; the cosine schedule is opt-in.
-    scheduler = build_scheduler(optimizer, config) if config.use_scheduler else None
+    scheduler = build_scheduler(optimizer, config, total_steps)
 
     run_name = f"{variant.name}_{config.contrastive_representation}"
     run_context = (
@@ -271,27 +332,43 @@ def run_variant(
                     "num_eval": config.num_eval,
                     "batch_size": config.batch_size,
                     "epochs": config.epochs,
+                    "total_steps": total_steps,
                     "seq_len": config.seq_len,
+                    "frac_test": config.frac_test,
+                    "frac_ood_conj": config.frac_ood_conj,
+                    "hidden_dim": config.hidden_dim,
+                    "qk_head_dim": config.qk_head_dim,
+                    "v_head_dim": config.v_head_dim,
+                    "ffn_dim": config.ffn_dim,
                     "learning_rate": config.learning_rate,
+                    "min_learning_rate": config.min_learning_rate,
+                    "warmup_steps": config.warmup_steps,
                     "weight_decay": config.weight_decay,
                     "use_scheduler": config.use_scheduler,
+                    "eval_every_steps": config.eval_every_steps,
+                    "record_every_steps": config.record_every_steps,
                     "seed": config.seed,
                 }
             )
 
-        result = fit(
+        eval_every_steps = min(config.eval_every_steps, total_steps)
+        record_every_steps = min(config.record_every_steps, total_steps)
+        result = fit_steps(
             model,
-            train_batches,
+            train_batch_stream(generator, config, device, total_steps),
             step_fn,
+            max_steps=total_steps,
             eval_data={"train": train_eval_batches, "test": test_eval_batches},
             eval_fn=eval_step,
             metric_for_best="test_mse",
             higher_is_better=False,
             optimizer=optimizer,
             scheduler=scheduler,
-            epochs=config.epochs,
             device=device,
             seed=config.seed,
+            eval_every_steps=eval_every_steps,
+            record_every_steps=record_every_steps,
+            log_every_steps=record_every_steps,
             track=False,
             # Per-batch bars would interleave unreadably across concurrent
             # workers, so they run bar-free and identify their summary lines
@@ -342,6 +419,7 @@ def run_variant(
             for key, value in split_metrics.items():
                 metrics[f"{split}_{key}"] = value
         metrics["train_loss"] = result.history[-1].train_loss if result.history else float("nan")
+        metrics["total_steps"] = total_steps
         metrics["attention_type"] = variant.attention_type
         metrics["lambda_contrastive"] = variant.lambda_contrastive
         metrics["contrastive_representation"] = config.contrastive_representation

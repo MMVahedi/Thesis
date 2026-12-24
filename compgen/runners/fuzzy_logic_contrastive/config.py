@@ -2,10 +2,10 @@
 
 Holds the single study configuration and derives the four model variants:
 softmax and linear attention, each with a zero and a positive contrastive
-coefficient. Model widths follow the reference fuzzy-logic transformer skeleton
-but default to an even split of ``hidden_dim`` across heads for the attention
-head dimensions and to ``hidden_dim`` for the feed-forward width, so only the
-attention architecture and the contrastive coefficient vary across variants.
+coefficient. Defaults follow the reference "Attention as a Hypernetwork"
+fuzzy-logic setup: ``logic_4var_2term``, 50,000 optimizer steps at batch size
+128 (~6.4M training examples), 8 attention heads with total Q/K and V widths of
+16 (2 per head), and a 256-wide feed-forward block.
 """
 
 from dataclasses import dataclass
@@ -47,13 +47,18 @@ class Variant:
 class ExperimentConfig:
     """Configuration for the fuzzy-logic contrastive comparison."""
 
-    # Task and dataset size (small by default so the comparison runs quickly).
-    task: str = "logic_3var_2term"
-    num_train: int = 2_000
-    num_eval: int = 1_000
-    batch_size: int = 64
+    # Reference task and dataset size: 50,000 optimizer steps of batch size 128
+    # (~6.4M examples). Training batches are streamed on the fly.
+    task: str = "logic_4var_2term"
+    num_train: int = 6_400_000
+    num_eval: int = 16_000
+    batch_size: int = 128
     epochs: int = 1
     seq_len: int = 16
+    # Reference function splits: half of in-distribution functions held out for
+    # test, 25% of conjunctions held out for OOD.
+    frac_test: float = 0.5
+    frac_ood_conj: float = 0.25
 
     # Contrastive objective.
     lambda_contrastive: float = 0.05
@@ -70,44 +75,50 @@ class ExperimentConfig:
     seed: int = 2024
     attention_types: Tuple[str, ...] = ("softmax", "linear")
 
-    # Model architecture.
+    # Model architecture (reference fuzzy-logic transformer widths).
     hidden_dim: int = 128
     num_layers: int = 2
     num_heads: int = 8
-    # Per-head query/key dimension. `None` -> hidden_dim // num_heads.
-    qk_head_dim: Optional[int] = None
-    # Per-head value dimension. `None` -> hidden_dim // num_heads.
-    v_head_dim: Optional[int] = None
-    # Feed-forward hidden width. `None` -> hidden_dim.
-    ffn_dim: Optional[int] = None
+    # Per-head query/key dimension. Reference total Q/K width is 16 across 8
+    # heads -> 2 per head. `None` falls back to hidden_dim // num_heads.
+    qk_head_dim: Optional[int] = 2
+    # Per-head value dimension. Reference total V width is 16 -> 2 per head.
+    v_head_dim: Optional[int] = 2
+    # Feed-forward hidden width (reference mlp_dim=256). `None` -> hidden_dim.
+    ffn_dim: Optional[int] = 256
     # Dropout on the residual and feed-forward path.
     dropout_rate: float = 0.0
     # Pre-norm LayerNorm on both attention and feed-forward sublayers.
     use_norm: bool = True
 
-    # Optimization.
+    # Optimization. By default use the reference per-step linear warmup (100
+    # steps) then cosine decay to 0.1 * learning_rate; selective weight decay
+    # decays 2-D weights only and exempts biases/LayerNorm parameters.
     learning_rate: float = 1e-3
-    # Floor for the cosine schedule; only used when `use_scheduler` is True.
-    min_learning_rate: float = 1e-4
-    # Cosine LR decay. Disabled by default: training uses a fixed learning rate,
-    # set once on the optimizer, with no schedule stepping it down.
-    use_scheduler: bool = False
+    # Floor for the cosine schedule; None resolves to 0.1 * learning_rate,
+    # matching the reference cosine decay to 0.1x base lr.
+    min_learning_rate: Optional[float] = None
+    use_scheduler: bool = True
     weight_decay: float = 0.1
     warmup_steps: int = 100
+
+    # Periodic evaluation / history cadence for step-based training.
+    eval_every_steps: int = 1_000
+    record_every_steps: int = 1_000
 
     # Runtime.
     device: str = "auto"
     track: bool = True
-    # Quiet mode: skip the per-epoch progress bar and summary lines.
+    # Quiet mode: skip the training progress bar and summary lines.
     quiet: bool = False
     # Maximum number of model variants trained simultaneously. 1 (the default)
     # trains variants sequentially; values above 1 spawn one worker process per
     # variant up to the limit. Results are identical either way for a fixed
     # seed.
     max_parallel_variants: int = 1
-    # Persist the per-epoch training history next to each variant's metrics as
-    # ``<run_name>.history.jsonl`` (one JSON object per epoch). Disable for
-    # metrics-only runs.
+    # Persist the training history next to each variant's metrics as
+    # ``<run_name>.history.jsonl`` (one JSON object per recorded step). Disable
+    # for metrics-only runs.
     save_history: bool = True
     # Save a per-variant training-curve figure (train/test loss and accuracy
     # per epoch) as ``<run_name>.png`` next to the metrics.
@@ -153,8 +164,16 @@ class ExperimentConfig:
             )
         if self.num_train <= 0 or self.num_eval <= 0 or self.epochs <= 0:
             raise ValueError("num_train, num_eval, and epochs must be positive")
+        if self.eval_every_steps < 1 or self.record_every_steps < 1:
+            raise ValueError("eval_every_steps and record_every_steps must be positive")
+        if self.min_learning_rate is None:
+            self.min_learning_rate = 0.1 * self.learning_rate
         if self.seq_len <= 0:
             raise ValueError("seq_len must be positive")
+        if not 0.0 < self.frac_test < 1.0:
+            raise ValueError("frac_test must be strictly between 0 and 1")
+        if not 0.0 < self.frac_ood_conj < 1.0:
+            raise ValueError("frac_ood_conj must be strictly between 0 and 1")
         if self.max_parallel_variants < 1:
             raise ValueError("max_parallel_variants must be at least 1")
         if self.pca_samples < 0:
@@ -187,6 +206,14 @@ class ExperimentConfig:
     @property
     def input_dim(self) -> int:
         return self.num_variables + 1
+
+    @property
+    def steps_per_epoch(self) -> int:
+        return self.num_train // self.batch_size
+
+    @property
+    def total_steps(self) -> int:
+        return self.epochs * self.steps_per_epoch
 
     def variants(self) -> List[Variant]:
         """The four model variants: each architecture at zero and positive λ."""

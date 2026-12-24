@@ -102,24 +102,30 @@ the term identities used as positives SHALL come from the dataset.
 - **WHEN** the contrastive loss is computed for a batch
 - **THEN** examples sharing at least one term identifier from the dataset count as positives of each other
 
-### Requirement: Small adjustable defaults
+### Requirement: Reference-scale defaults and configurable training setup
 
-The experiment SHALL default to a small dataset size and a single batch size so
-the four-model comparison runs quickly, and SHALL expose its task, dataset size,
-batch size, contrastive coefficient, contrastive representation, temperature,
-positive-matching mode, and seed as configuration rather than hard-coding them.
+The experiment SHALL default to the reference "Attention as a Hypernetwork"
+fuzzy-logic setup: the `logic_4var_2term` task, 50,000 optimizer steps at batch
+size 128 (6,400,000 training examples), 8 attention heads with total query/key
+and value widths of 16 (2 per head), a 256-wide feed-forward block, AdamW with
+selective weight decay, and a linear warmup followed by cosine decay. It SHALL
+expose its task, dataset size, batch size, number of epochs, sequence length,
+function split fractions, model widths, learning rate, weight decay, warmup
+steps, evaluation and history cadence, contrastive coefficient, contrastive
+representation, temperature, positive-matching mode, and seed as configuration
+rather than hard-coding them.
 The positive-matching mode SHALL select how term identity defines positive pairs
 (any position by default, or the same column index of the term-identifier
 sequence) and SHALL be passed through to the loss for every model with a
 positive contrastive coefficient and recorded among the tracked run
 parameters.
 
-#### Scenario: Defaults are small
+#### Scenario: Defaults match the reference setup
 - **WHEN** the experiment is run without overrides
-- **THEN** it uses a small training/evaluation dataset size and a single batch size
+- **THEN** it uses `logic_4var_2term`, a total budget of 50,000 steps at batch size 128, per-head Q/K and V widths of 2, feed-forward width 256, and the reference warmup/cosine schedule and selective weight decay
 
 #### Scenario: Configuration is adjustable
-- **WHEN** the dataset size, batch size, contrastive coefficient, contrastive representation, temperature, positive-matching mode, or seed is supplied
+- **WHEN** the task, dataset size, batch size, epochs, sequence length, function split fractions, model widths, learning rate, weight decay, warmup steps, evaluation or history cadence, contrastive coefficient, contrastive representation, temperature, positive-matching mode, or seed is supplied
 - **THEN** the experiment uses the supplied values
 
 #### Scenario: The representation is configurable
@@ -134,27 +140,58 @@ parameters.
 - **WHEN** the experiment is run without a positive-matching-mode override
 - **THEN** positive pairs are selected exactly as before this option existed
 
+### Requirement: Reference training budget, optimizer, and schedule
+
+The experiment SHALL train for `epochs × (num_train // batch_size)` optimizer
+steps, defaulting to 50,000 steps with training batches streamed on the fly from
+the data generator rather than pre-materialized. Training SHALL use AdamW with
+weight decay applied only to parameters with at least two dimensions (biases and
+LayerNorm parameters exempt) and, when scheduling is enabled, a per-optimizer-
+step schedule with linear warmup from zero over `warmup_steps` followed by
+cosine decay toward 0.1× the base learning rate. Evaluation and history cadence
+SHALL be configurable in optimizer steps.
+
+#### Scenario: Reference budget is streamed
+- **WHEN** the experiment is run with default settings
+- **THEN** it performs 50,000 optimizer steps over 128-example batches sampled on the fly, without storing all 6,400,000 examples in memory
+
+#### Scenario: Weight decay exempts biases and normalization
+- **WHEN** the optimizer is constructed for a model
+- **THEN** only parameters with at least two dimensions receive weight decay and all one-dimensional parameters receive zero weight decay
+
+#### Scenario: Per-step warmup and cosine decay
+- **WHEN** training runs with scheduling enabled
+- **THEN** the learning rate rises linearly from zero to the base rate over the first `warmup_steps` optimizer steps and then decays per optimizer step on a cosine curve to 0.1× the base rate
+
+#### Scenario: Periodic evaluation is configurable
+- **WHEN** `eval_every_steps` and `record_every_steps` are supplied
+- **THEN** evaluation and history recording occur at those optimizer-step cadences, with best-checkpoint selection using the configured metric
+
 ### Requirement: Reported regression and contrastive metrics
 
-The experiment SHALL report, for each model, the mean-squared error, mean
-absolute error, the reference per-example R², and the within-±0.05 accuracy, on
-the train, test, in-distribution, and out-of-distribution splits, together with
-the contrastive loss and the average number of positive partners. It SHALL log
-each run through the package's experiment-tracking layer. The experiment SHALL
-treat the mean-squared error as the primary training-time metric: per-epoch
-training curves SHALL plot train and test MSE, the per-epoch console summary
-SHALL report MSE for train and test, and best-checkpoint selection SHALL use
-the test MSE with lower values preferred. The within-±0.05 accuracy SHALL still
-be computed and recorded in the per-epoch history and the final per-split
-metrics. For a model whose contrastive coefficient is not zero, the per-epoch
-training-curve figure SHALL additionally plot the per-epoch mean training
-contrastive loss recorded in the epoch history; for a model whose contrastive
-coefficient is zero, the figure SHALL be unchanged and SHALL NOT contain a
-contrastive-loss panel.
+The experiment SHALL report, for each model, the mean-squared error, root
+mean-squared error, mean absolute error, a stable split-level R²
+(`1 - SSE/SST`), and the within-±0.05 accuracy on the train, test,
+in-distribution, and out-of-distribution splits, together with the contrastive
+loss and the average number of positive partners. It SHALL log each run through
+the package's experiment-tracking layer. The experiment SHALL treat the
+mean-squared error and RMSE as the primary training-time metrics:
+step-based training curves SHALL plot train and test MSE and split-level R²,
+the console summary SHALL report MSE for train and test, and best-checkpoint
+selection SHALL use the test MSE with lower values preferred. The within-±0.05
+accuracy SHALL still be computed and recorded in the training history and the
+final per-split metrics. For a model whose contrastive coefficient is not zero,
+the training-curve figure SHALL additionally plot the recorded training
+contrastive loss; for a model whose contrastive coefficient is zero, the figure
+SHALL be unchanged and SHALL NOT contain a contrastive-loss panel.
 
 #### Scenario: Task metrics are reported per split
 - **WHEN** a model finishes training
-- **THEN** mean-squared error, mean absolute error, R², and within-±0.05 accuracy are reported for the train, test, id, and ood splits
+- **THEN** mean-squared error, RMSE, mean absolute error, split-level R², and within-±0.05 accuracy are reported for the train, test, id, and ood splits
+
+#### Scenario: R² does not blow up on low-variance sequences
+- **WHEN** the evaluation computes R² for a split
+- **THEN** it uses the split-level coefficient of determination `1 - SSE/SST` over all evaluated targets rather than a mean of per-example ratios
 
 #### Scenario: Contrastive diagnostics are reported
 - **WHEN** a model with a positive contrastive coefficient finishes training
@@ -165,24 +202,24 @@ contrastive-loss panel.
 - **THEN** the run and its metrics are recorded through the package's experiment-tracking layer
 
 #### Scenario: Training curves plot MSE
-- **WHEN** the per-variant training-curve figure is produced for a run of two or more epochs
-- **THEN** it plots per-epoch train and test MSE (not accuracy) as the primary loss curves
+- **WHEN** the per-variant training-curve figure is produced from step-based history with evaluation points
+- **THEN** it plots train and test MSE (not accuracy) and split-level R² against optimizer step
 
 #### Scenario: Training curves plot the contrastive loss for contrastive variants
 - **WHEN** the per-variant training-curve figure is produced for a model whose contrastive coefficient is not zero
-- **THEN** the figure additionally plots the per-epoch mean training contrastive loss alongside the MSE and R² curves
+- **THEN** the figure additionally plots the recorded training contrastive loss against optimizer step
 
 #### Scenario: Baseline figures have no contrastive panel
 - **WHEN** the per-variant training-curve figure is produced for a model whose contrastive coefficient is zero
 - **THEN** the figure shows only the task-loss (MSE) and R² panels, as before this change, with no contrastive-loss panel
 
 #### Scenario: Checkpoint selection uses test MSE
-- **WHEN** training selects the best checkpoint over multiple epochs
-- **THEN** the epoch with the lowest test MSE is selected
+- **WHEN** training selects the best checkpoint across periodic evaluations
+- **THEN** the evaluated step with the lowest test MSE is selected
 
 #### Scenario: Accuracy remains recorded
-- **WHEN** a run's per-epoch history and final per-split metrics are written
-- **THEN** the within-±0.05 accuracy values are present alongside the MSE values
+- **WHEN** a run's training history and final per-split metrics are written
+- **THEN** the within-±0.05 accuracy values are present alongside the MSE and RMSE values
 
 ### Requirement: Per-experiment UUID result directory
 

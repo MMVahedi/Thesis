@@ -99,23 +99,28 @@ def make_step_fn(
 
 
 def make_eval_step_fn() -> Callable[[torch.nn.Module, object], Tuple[torch.Tensor, dict]]:
-    """Build a task-only evaluation step: MSE loss, R², within-0.05 accuracy.
+    """Build a task-only evaluation step: MSE/RMSE, stable R², within-0.05 accuracy.
 
     The contrastive term is deliberately excluded so that evaluation loss and
     task metrics stay comparable across baseline and contrastive variants and
-    against ``evaluate_split``'s ``mse`` / ``r2`` / ``within_005_accuracy``.
+    against ``evaluate_split``'s ``mse`` / ``rmse`` / ``r2`` /
+    ``within_005_accuracy``. R² is computed over the whole evaluation batch
+    against the target variance rather than per example, whose near-zero
+    variance can make the reference per-example ratio blow up.
     """
 
     def eval_step(model: torch.nn.Module, batch) -> Tuple[torch.Tensor, dict]:
         prediction = model(batch.x)[:, -1]
         task_loss = F.mse_loss(prediction, batch.y)
         error = (prediction - batch.y).squeeze(-1)
+        target = batch.y.squeeze(-1)
+        sse = error.square().sum()
+        sst = (target - target.mean()).square().sum().clamp_min(1e-12)
         metrics = {
             "accuracy": float((error.abs() <= 0.05).sum() / error.numel()),
             "mse": float(task_loss.detach()),
-            "r2": float(
-                (1.0 - error.square() / batch.base_mse.clamp_min(1e-12)).mean()
-            ),
+            "rmse": float(task_loss.detach().sqrt()),
+            "r2": float((1.0 - sse / sst).detach()),
         }
         return task_loss, metrics
 
