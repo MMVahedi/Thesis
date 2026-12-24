@@ -7,7 +7,7 @@ Governs how the model layer inside the code package is organized so new attentio
 ## Requirements
 
 ### Requirement: Task models compose shared scaffolding
-The encoder layer (attention block plus feed-forward block with optional normalization and residual connections) and the per-token classification head SHALL be importable, reusable modules that depend on no task-specific code. Each task model file SHALL contain only its task-specific input representation and thin composition of the shared pieces. A task model SHALL accept caller-supplied, already-constructed attention and feed-forward modules and SHALL pass those constructed modules into each of its encoder layers. The task model SHALL NOT resolve, select, validate, or construct an attention architecture or a feed-forward variant itself.
+The encoder layer (attention block plus feed-forward block with optional normalization and residual connections) and the per-token classification head SHALL be importable, reusable modules that depend on no task-specific code. Each task model file SHALL contain only its task-specific input representation and thin composition of the shared pieces. A task model SHALL accept caller-supplied, already-constructed attention and feed-forward modules and SHALL use them to populate its encoder layers: the first layer uses the supplied instances and every additional layer receives an independent deep copy, so weights are never shared across layers. The task model SHALL NOT resolve, select, validate, or construct an attention architecture or a feed-forward variant itself.
 
 #### Scenario: Shared scaffolding is task-agnostic
 - **WHEN** the shared encoder-layer and classification-head modules are imported from the repository root and their imports are inspected
@@ -15,22 +15,26 @@ The encoder layer (attention block plus feed-forward block with optional normali
 
 #### Scenario: Task file is thin glue
 - **WHEN** a task model file under the model layer is inspected
-- **THEN** it defines (or imports) only its task-specific embedding and composes the shared encoder layer and shared head, obtaining attention and feed-forward solely from the caller-supplied modules and defining no encoder or head of its own
+- **THEN** it defines (or imports) only its task-specific embedding and composes the shared encoder layer and shared head, obtaining attention and feed-forward configuration solely from the caller-supplied modules (using independent deep copies for layers after the first) and defining no encoder or head of its own
 
 #### Scenario: Task model constructs the attention it selected
 - **WHEN** a task model is constructed with caller-supplied, already-constructed attention and feed-forward modules and the resulting encoder stack is inspected
-- **THEN** each encoder layer's attention is that supplied attention module and its feed-forward is that supplied feed-forward module, and the task model's public construction surface takes attention and feed-forward as constructed modules rather than as names, variants, or factories
+- **THEN** the first encoder layer's attention is that supplied attention module, the first layer's feed-forward is that supplied feed-forward module, and every additional layer has an independent deep copy of each, and the task model's public construction surface takes attention and feed-forward as constructed modules rather than as names, variants, or factories
 
-### Requirement: Task models accept a caller-supplied attention module
-A task model SHALL accept a caller-supplied, already-constructed attention module and SHALL use that same module as the attention of every encoder layer it composes, so the module and its parameters are shared across the layers. The task model SHALL NOT restrict which attention may be supplied, SHALL NOT perform any name-based allow-list or validation, and SHALL use exactly the module supplied. Which architectures a particular study compares SHALL be decided by the calling notebook or experiment configuration, not restricted inside the task model.
+### Requirement: Task models never share weights across layers
+A task model SHALL accept a caller-supplied, already-constructed attention module and feed-forward module. When it composes multiple encoder layers, the first layer SHALL use those supplied instances and every additional layer SHALL receive an independent deep copy of each, so attention and feed-forward parameters are never shared across layers. No whole-layer sharing switch SHALL exist in any task model or configuration. The task model SHALL NOT restrict which attention may be supplied, SHALL NOT perform any name-based allow-list or validation, and SHALL use the supplied module's configuration for every layer. Which architectures a particular study compares SHALL be decided by the calling notebook or experiment configuration, not restricted inside the task model.
 
 #### Scenario: Every caller-supplied attention module composes
 - **WHEN** the Match3 or fuzzy-logic task model is constructed with a supplied attention module of a given attention architecture
 - **THEN** construction succeeds and the resulting encoder stack exposes that attention architecture
 
-#### Scenario: One module is shared across encoder layers
-- **WHEN** a task model with multiple encoder layers is constructed with a supplied attention module
-- **THEN** every encoder layer's attention is that same module instance, so its parameters are shared, while each layer's feed-forward block remains distinct
+#### Scenario: Multi-layer models do not share attention or feed-forward weights
+- **WHEN** the fuzzy-logic or Match3 task model is constructed with multiple encoder layers from a supplied attention and feed-forward module
+- **THEN** layer 0 holds the supplied instances and each later layer holds an independent deep copy, so no attention, feed-forward, or normalization parameter is shared across layers
+
+#### Scenario: No whole-layer sharing switch exists
+- **WHEN** a task model constructor or task configuration is inspected for whole-layer sharing options
+- **THEN** no whole-layer-sharing constructor parameter or configuration field exists
 
 #### Scenario: Task model performs no architecture validation
 - **WHEN** a task model is constructed with a supplied attention module
@@ -138,15 +142,15 @@ The sequence-composable attention architectures provided by the model layer (sof
 - **THEN** the resulting attention weights differ and keep the same shape
 
 ### Requirement: Fuzzy-logic regression task model
-The model layer SHALL provide a fuzzy-logic regression task model that composes a task-specific input embedding, a configurable stack of encoder layers whose attention and feed-forward come from caller-supplied, already-constructed modules shared across the stack, and the regression head, and SHALL accept any attention and feed-forward module a caller supplies. The task-specific input embedding SHALL add a fixed absolute positional encoding to its projected token representations.
+The model layer SHALL provide a fuzzy-logic regression task model that composes a task-specific input embedding, a configurable stack of encoder layers whose attention and feed-forward come from caller-supplied, already-constructed modules with independent per-layer copies (no cross-layer weight sharing), and the regression head, and SHALL accept any attention and feed-forward module a caller supplies. The task-specific input embedding SHALL add a fixed absolute positional encoding to its projected token representations.
 
 #### Scenario: Model reproduces the reference architecture
 - **WHEN** the fuzzy-logic task model is constructed with a supplied attention module configured for the reference (8 heads, query/key and value width 16), a supplied GELU feed-forward module, and the reference task configuration (two layers, hidden width 128, feed-forward width 256, fixed absolute positional encoding)
-- **THEN** it produces per-token scalar predictions and exposes one attention-weight matrix per layer
+- **THEN** it produces per-token scalar predictions and exposes one attention-weight matrix per layer, with independent attention and feed-forward parameters on each layer
 
 #### Scenario: Registered architectures are accepted
 - **WHEN** the fuzzy-logic task model is constructed with supplied attention and feed-forward modules for each provided sequence-composable attention architecture and each supported feed-forward variant
-- **THEN** every construction succeeds and the selected architecture and variant appear in the encoder stack
+- **THEN** every construction succeeds and each encoder layer uses the selected architecture and variant with independent per-layer parameters
 
 #### Scenario: Unknown architecture name is rejected
 - **WHEN** the fuzzy-logic task model is constructed with an architecture name string instead of an attention module
@@ -300,11 +304,11 @@ Attention architecture selection and feed-forward variant selection in a model c
 - **THEN** construction succeeds and the resulting model's encoder layers use that variant
 
 ### Requirement: Per-task model configuration
-The model layer SHALL provide a configuration type for each task model it builds (a Match3 configuration and a fuzzy-logic configuration). Each configuration SHALL expose the model's variation knobs: the attention architecture and head dimensions (head count plus independently configurable query/key and value head dimensions), the feed-forward variant with its width or depth, the stack size and shape (number of layers and hidden width), regularization and layer-sharing settings (feed-forward dropout, normalization, layer sharing where the task supports it), and the task model's initialization policy. The configuration's type SHALL determine which task model is built; no separate task-type field SHALL be required.
+The model layer SHALL provide a configuration type for each task model it builds (a Match3 configuration and a fuzzy-logic configuration). Each configuration SHALL expose the model's variation knobs: the attention architecture and head dimensions (head count plus independently configurable query/key and value head dimensions), the feed-forward variant with its width or depth, the stack size and shape (number of layers and hidden width), regularization settings (feed-forward dropout, normalization), and the task model's initialization policy. The configuration's type SHALL determine which task model is built; no separate task-type field SHALL be required.
 
 #### Scenario: Knobs drive the built model
 - **WHEN** a configuration supplies a value for each of its variation knobs and the model is built through the factory
-- **THEN** the resulting model reflects every supplied value (stack depth and width, attention architecture and head dimensions, feed-forward variant and width/depth, dropout, normalization, layer sharing)
+- **THEN** the resulting model reflects every supplied value (stack depth and width, attention architecture and head dimensions, feed-forward variant and width/depth, dropout, normalization)
 
 #### Scenario: Configuration type selects the task
 - **WHEN** a Match3 configuration and a fuzzy-logic configuration are each passed to the factory
@@ -355,7 +359,7 @@ composition task model and a factory branch that builds it from that configurati
 without the caller constructing sub-modules. The configuration SHALL carry the
 model's variation knobs: attention architecture selected by a typed enum member,
 head count and head dimensions, hidden width, decoder depth, MLP width, vocabulary
-size and block size, dropout, normalization and layer-sharing/recurrence/memory/
+size and block size, dropout, normalization and MLP-sharing/recurrence/memory/
 relation-shift switches, and the model's initialization policy. The factory SHALL
 construct the attention and feed-forward modules from the configuration and return
 the composed, initialized model.

@@ -117,9 +117,6 @@ class Match3Config(ModelConfig):
 
     # Match3's hand-crafted embedding divides its features by this scalar squared.
     embedding_norm_scalar: float = 1.0
-    # Share one whole encoder layer across the stack (attention and feed-forward
-    # are shared regardless; this additionally shares the normalization layer).
-    share_layers: bool = False
 
 
 @dataclass

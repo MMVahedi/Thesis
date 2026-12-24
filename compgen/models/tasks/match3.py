@@ -1,16 +1,17 @@
 # NEED REVIEW
 """
-Match3 classifier model: task-specific embedding -> stack of shared encoder
-layers (each with caller-supplied attention and feed-forward modules) ->
-shared per-token binary classification head.
+Match3 classifier model: task-specific embedding -> stack of encoder layers
+(each with its own attention and feed-forward modules) -> shared per-token
+binary classification head.
 
 This reproduces the "33" experiment config from strassen-attention-neurips25's
 `cmds/empirical/match3/hyperparams.json` (M=37, hidden_dim=128, 1 layer,
 2 heads, dropout=0.4, no LayerNorm). Any architecture is supported — the model
 is handed caller-supplied, already-constructed attention and feed-forward
-modules, which it shares across every encoder layer, and hands both to each
-shared encoder layer; which architectures a study compares is decided by the
-calling notebook/experiment config (see `compgen/models/factory.py`). Dropout
+modules; the first layer uses those supplied instances and each additional layer
+receives independent deep copies so parameters are never shared across layers.
+Which architectures a study compares is decided by the calling
+notebook/experiment config (see `compgen/models/factory.py`). Dropout
 lives in the feed-forward block and the classifier; the encoder applies none.
 Initialization is owned here, at the model level: the model accepts a
 `WeightInitializer` policy class (default `XavierInitializer`) and its single
@@ -23,6 +24,7 @@ variants in `compgen/models/ffn.py`, and the task-specific embedding lives in
 `compgen/models/embeddings/match3.py`.
 """
 
+import copy
 from typing import Type
 
 import torch
@@ -45,7 +47,6 @@ class Match3Model(nn.Module):
         dropout_rate: float = 0.0,
         embedding_norm_scalar: float = 1.0,
         use_norm: bool = False,
-        share_layers: bool = False,
         dtype: torch.dtype = torch.float64,
         device: str = "cpu",
         initializer: Type[WeightInitializer] = XavierInitializer,
@@ -70,21 +71,25 @@ class Match3Model(nn.Module):
             device=device,
         )
 
-        def make_layer() -> EncoderLayer:
+        def make_layer(attention_module: nn.Module, ffn_module: nn.Module) -> EncoderLayer:
             return EncoderLayer(
                 hidden_dim=hidden_dim,
-                attention=attention,
-                ffn=ffn,
+                attention=attention_module,
+                ffn=ffn_module,
                 use_norm=use_norm,
                 dtype=dtype,
                 device=device,
             )
 
-        if share_layers:
-            shared_layer = make_layer()
-            self.layers = nn.ModuleList([shared_layer] * num_layers)
-        else:
-            self.layers = nn.ModuleList([make_layer() for _ in range(num_layers)])
+        # Every layer has independent attention and feed-forward parameters:
+        # layer 0 uses the supplied modules and later layers get deep copies.
+        self.layers = nn.ModuleList([
+            make_layer(
+                attention if index == 0 else copy.deepcopy(attention),
+                ffn if index == 0 else copy.deepcopy(ffn),
+            )
+            for index in range(num_layers)
+        ])
 
         self.classifier = TokenClassifier(
             hidden_dim=hidden_dim, dropout_rate=dropout_rate, dtype=dtype, device=device

@@ -142,7 +142,6 @@ def build_model(config: ModelConfig) -> nn.Module:
             dropout_rate=config.dropout_rate,
             embedding_norm_scalar=config.embedding_norm_scalar,
             use_norm=config.use_norm,
-            share_layers=config.share_layers,
             initializer=config.initializer,
         )
 

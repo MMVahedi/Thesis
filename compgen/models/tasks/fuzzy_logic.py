@@ -1,16 +1,16 @@
 """
-Fuzzy-logic regression model: task-specific input embedding -> stack of shared
-encoder layers (any sequence-composable architecture in
-`compgen.models.attentions`) -> shared regression head.
+Fuzzy-logic regression model: task-specific input embedding -> stack of
+independent encoder layers (each with its own attention and feed-forward
+parameters) -> per-token regression head.
 
 The model composes the reference fuzzy-logic transformer skeleton (pre-norm
 layers, a GELU feed-forward block, multi-head attention from any attention
-class, and the reference initialization). The model is handed
-caller-supplied, already-constructed attention and feed-forward modules — the
-same modules are shared across every encoder layer — and hands both to the
-shared encoder layer, which performs no selection and applies no dropout. Two
-deliberate divergences from the reference: position is supplied by a fixed
-absolute positional encoding
+class, and the reference initialization). It is handed caller-supplied,
+already-constructed attention and feed-forward modules; the first encoder layer
+uses the supplied instances and every additional layer receives an independent
+deep copy, so parameters are never shared across layers. Each encoder layer
+performs no selection and applies no dropout. Two deliberate divergences from
+the reference: position is supplied by a fixed absolute positional encoding
 added to the input embedding rather than by a learned bias inside attention, and
 attention applies no dropout at all (attention is a pure hidden-state
 transform).
@@ -18,8 +18,8 @@ transform).
 Initialization is owned here, at the model level: the model accepts a
 `WeightInitializer` policy class (default `ReferenceInitializer`) and its single
 `_init_weights` method applies that one uniform policy to the whole assembled
-model — including the caller-supplied sub-modules — so the sub-level modules
-perform no initialization of their own.
+model — including the per-layer attention and feed-forward copies — so the
+sub-level modules perform no initialization of their own.
 
 This file is thin glue: the embedding (including the fixed positional encoding)
 lives in `compgen/models/embeddings/fuzzy_logic.py`, the encoder layer in
@@ -27,6 +27,7 @@ lives in `compgen/models/embeddings/fuzzy_logic.py`, the encoder layer in
 `compgen/models/ffn.py`, and the head in `compgen/models/heads.py`.
 """
 
+import copy
 from typing import Type
 
 import torch
@@ -74,17 +75,26 @@ class FuzzyLogicModel(nn.Module):
             device=device,
         )
 
+        # Layer 0 uses the supplied modules; every additional layer gets its own
+        # copy so attention and feed-forward parameters are not shared across
+        # layers. Deep copies preserve the caller's module configuration and
+        # keep initialization centralized below.
+        attentions = [attention] + [
+            copy.deepcopy(attention) for _ in range(num_layers - 1)
+        ]
+        ffns = [ffn] + [copy.deepcopy(ffn) for _ in range(num_layers - 1)]
+
         self.layers = nn.ModuleList([
             EncoderLayer(
                 hidden_dim=hidden_dim,
-                attention=attention,
-                ffn=ffn,
+                attention=attentions[index],
+                ffn=ffns[index],
                 use_norm=use_norm,
                 eps=eps,
                 dtype=dtype,
                 device=device,
             )
-            for _ in range(num_layers)
+            for index in range(num_layers)
         ])
 
         self.head = RegressionHead(hidden_dim, eps=eps, dtype=dtype, device=device)
