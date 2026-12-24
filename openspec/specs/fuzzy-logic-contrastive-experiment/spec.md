@@ -70,6 +70,28 @@ does.
 - **WHEN** the maximum-simultaneous-variants limit exceeds the number of variants
 - **THEN** all variants train concurrently and the run completes normally
 
+### Requirement: Multi-term attention architecture option
+
+The experiment SHALL support selecting the package's multi-term attention
+architecture (`multiterm`) in addition to `softmax` and `linear`, forwarding
+the configured term count, term temperature, and typed gate mode (fixed,
+global, or head-shared) to the attention module. The configuration SHALL
+validate that the per-head query/key width is divisible by the term count.
+For a multi-term variant, the final metrics SHALL record the learned per-term
+coefficients per layer so the gating behavior can be inspected.
+
+#### Scenario: Multi-term architecture can be selected
+- **WHEN** the attention type `multiterm` is configured with a compatible term count, term temperature, and gate mode
+- **THEN** the runner constructs a multi-term attention module for every encoder layer with those settings
+
+#### Scenario: Incompatible term count is rejected
+- **WHEN** the per-head query/key width is not divisible by the configured term count for a multi-term variant
+- **THEN** configuration validation fails with an error instead of constructing the model
+
+#### Scenario: Learned coefficients are reported
+- **WHEN** a multi-term variant finishes training
+- **THEN** its metrics JSON includes the per-layer, per-head, per-term attention coefficients used by the model
+
 ### Requirement: Response-token attention-code contrastive term
 
 For models with a positive contrastive coefficient, the experiment SHALL compute

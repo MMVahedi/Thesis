@@ -20,6 +20,7 @@ from compgen.runners.fuzzy_logic_contrastive.config import (
     CONTRASTIVE_REPRESENTATIONS,
     ExperimentConfig,
     POSITIVE_MATCH_MODES,
+    TERM_GATING_MODES,
 )
 from compgen.runners.fuzzy_logic_contrastive.run import run_experiment
 
@@ -84,6 +85,19 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--frac-ood-conj", type=float, default=defaults.frac_ood_conj
     )
+    parser.add_argument(
+        "--multiterm-num-terms", type=int, default=defaults.multiterm_num_terms
+    )
+    parser.add_argument(
+        "--multiterm-term-temperature",
+        type=float,
+        default=defaults.multiterm_term_temperature,
+    )
+    parser.add_argument(
+        "--multiterm-gate-mode",
+        choices=TERM_GATING_MODES,
+        default=defaults.multiterm_gate_mode,
+    )
     parser.add_argument("--num-heads", type=int, default=defaults.num_heads)
     parser.add_argument("--num-layers", type=int, default=defaults.num_layers)
     parser.add_argument(
@@ -140,6 +154,9 @@ def config_from_args(args: argparse.Namespace) -> ExperimentConfig:
         frac_ood_conj=args.frac_ood_conj,
         num_heads=args.num_heads,
         num_layers=args.num_layers,
+        multiterm_num_terms=args.multiterm_num_terms,
+        multiterm_term_temperature=args.multiterm_term_temperature,
+        multiterm_gate_mode=args.multiterm_gate_mode,
     )
 
 

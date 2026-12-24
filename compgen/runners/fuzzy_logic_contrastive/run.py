@@ -37,7 +37,12 @@ logging.getLogger("mlflow").setLevel(logging.WARNING)
 
 from compgen import tracking
 from compgen.datasets.torch_datasets.fuzzy_logic_online import FuzzyLogicOnlineGenerator
-from compgen.models.attentions import LinearAttention, SoftmaxAttention
+from compgen.models.attentions import (
+    LinearAttention,
+    MultiTermAttention,
+    SoftmaxAttention,
+)
+from compgen.models.configs import TermGating
 from compgen.models.ffn import GeluFFN
 from compgen.models.tasks.fuzzy_logic import FuzzyLogicModel
 from compgen.runners.fuzzy_logic_contrastive.config import ExperimentConfig, Variant
@@ -58,6 +63,13 @@ _SPLITS = ("train", "test", "id", "ood")
 _ATTENTION_BY_LABEL = {
     "softmax": SoftmaxAttention,
     "linear": LinearAttention,
+    "multiterm": MultiTermAttention,
+}
+
+_TERM_GATING_BY_LABEL = {
+    "fixed": TermGating.FIXED,
+    "global": TermGating.GLOBAL,
+    "head": TermGating.HEAD,
 }
 
 
@@ -114,6 +126,13 @@ def build_model(config: ExperimentConfig, attention_type: str, device) -> FuzzyL
     # modules here (this study varies the attention architecture and wants the
     # model placed on the run device) and hand them to the task model.
     attention_cls = _ATTENTION_BY_LABEL[attention_type]
+    extra_kwargs = {}
+    if attention_type == "multiterm":
+        extra_kwargs = dict(
+            num_terms=config.multiterm_num_terms,
+            term_temperature=config.multiterm_term_temperature,
+            gate_mode=_TERM_GATING_BY_LABEL[config.multiterm_gate_mode],
+        )
     attention = attention_cls(
         hidden_dim=config.hidden_dim,
         num_heads=config.num_heads,
@@ -121,6 +140,7 @@ def build_model(config: ExperimentConfig, attention_type: str, device) -> FuzzyL
         v_head_dim=config.v_head_dim,
         dtype=torch.float64,
         device=str(device),
+        **extra_kwargs,
     )
     ffn = GeluFFN(
         hidden_dim=config.hidden_dim,
@@ -343,6 +363,9 @@ def run_variant(
                     "use_scheduler": config.use_scheduler,
                     "eval_every_steps": config.eval_every_steps,
                     "record_every_steps": config.record_every_steps,
+                    "multiterm_num_terms": config.multiterm_num_terms,
+                    "multiterm_term_temperature": config.multiterm_term_temperature,
+                    "multiterm_gate_mode": config.multiterm_gate_mode,
                     "seed": config.seed,
                 }
             )
@@ -375,6 +398,14 @@ def run_variant(
         )
         if result.best_state_dict is not None:
             model.load_state_dict(result.best_state_dict)
+
+        gate_coefficients = None
+        if variant.attention_type == "multiterm":
+            reference = torch.empty(1, dtype=torch.float64, device=device)
+            gate_coefficients = [
+                layer.attention._term_coefficients(reference).detach().cpu().tolist()
+                for layer in model.layers
+            ]
 
         output_dir.mkdir(parents=True, exist_ok=True)
         if config.plot and result.history:
@@ -417,6 +448,8 @@ def run_variant(
         metrics["train_loss"] = result.history[-1].train_loss if result.history else float("nan")
         metrics["max_steps"] = config.max_steps
         metrics["attention_type"] = variant.attention_type
+        if gate_coefficients is not None:
+            metrics["gate_coefficients"] = gate_coefficients
         metrics["lambda_contrastive"] = variant.lambda_contrastive
         metrics["contrastive_representation"] = config.contrastive_representation
         metrics["positive_match"] = config.positive_match

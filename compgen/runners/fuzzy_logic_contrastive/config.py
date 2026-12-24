@@ -18,7 +18,11 @@ from compgen.datasets.torch_datasets.fuzzy_logic_online import TASKS
 # concrete attention class and constructs the object); it is not a model-layer
 # registry. `triangular` is pair-level and not sequence-composable, so it is
 # excluded.
-SUPPORTED_ATTENTION_TYPES = ("softmax", "linear")
+SUPPORTED_ATTENTION_TYPES = ("softmax", "linear", "multiterm")
+
+# Gating modes for the multi-term attention architecture (lower-case labels for
+# the experiment configuration; mapped to the typed TermGating enum in run.py).
+TERM_GATING_MODES = ("fixed", "global", "head")
 
 # Contrastive representations derived from the final layer's attention. "matrix"
 # flattens the full `(B, H, N, N)` attention, "row" keeps the response token's
@@ -90,6 +94,12 @@ class ExperimentConfig:
     dropout_rate: float = 0.0
     # Pre-norm LayerNorm on both attention and feed-forward sublayers.
     use_norm: bool = True
+    # Multi-term attention architecture options (used when "multiterm" is
+    # selected in attention_types). With reference qk_head_dim=2 the only
+    # non-equivalent split is num_terms=2 (term_dim=1).
+    multiterm_num_terms: int = 2
+    multiterm_term_temperature: float = 1.0
+    multiterm_gate_mode: str = "global"
 
     # Optimization. By default use the reference per-step linear warmup (100
     # steps) then cosine decay to 0.1 * learning_rate; selective weight decay
@@ -143,6 +153,21 @@ class ExperimentConfig:
             self.v_head_dim = self.hidden_dim // self.num_heads
         if self.ffn_dim is None:
             self.ffn_dim = self.hidden_dim
+        if self.multiterm_num_terms < 1:
+            raise ValueError("multiterm_num_terms must be at least 1")
+        if self.multiterm_term_temperature <= 0:
+            raise ValueError("multiterm_term_temperature must be positive")
+        if self.multiterm_gate_mode not in TERM_GATING_MODES:
+            raise ValueError(
+                f"Unknown multiterm_gate_mode {self.multiterm_gate_mode!r}; "
+                f"choose from {list(TERM_GATING_MODES)}"
+            )
+        if "multiterm" in self.attention_types:
+            if self.qk_head_dim % self.multiterm_num_terms != 0:
+                raise ValueError(
+                    "qk_head_dim must be divisible by multiterm_num_terms "
+                    f"({self.qk_head_dim} % {self.multiterm_num_terms} != 0)"
+                )
 
         if self.task not in TASKS:
             raise ValueError(f"Unknown task {self.task!r}; choose from {sorted(TASKS)}")
