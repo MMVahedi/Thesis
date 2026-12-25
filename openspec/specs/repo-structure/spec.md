@@ -94,7 +94,7 @@ The retained experiment directory under `compgen/experiments/` SHALL stand alone
 - **THEN** both identify `references/compositional-generalization/` as historical reference material and document the imported note and paper-summary locations
 
 ### Requirement: Imported research reference snapshot
-The repository SHALL contain a one-time, verbatim copy of the tracked content of the older `compositional-generalization` repository (source revision `6e71db6`): code and sample data under `references/compositional-generalization/`, ideas and meeting notes under `notes/ideas/` and `notes/sessions/`, and paper summaries under `papers/summaries/`. The reference area SHALL include a provenance/index document recording the source repository, source revision, import date, and historical-reference status. The snapshot SHALL NOT include `.git/`, caches, generated artifacts, or populated credential files. Active package code, dependency manifests, and the runtime environment SHALL NOT depend on reference material.
+The repository SHALL contain a one-time, verbatim copy of the tracked content of the older `compositional-generalization` repository (source revision `6e71db6`): code and sample data under `references/compositional-generalization/`, ideas and meeting notes under `notes/ideas/` and `notes/sessions/`, and paper summaries under `papers/summaries/`. The reference area SHALL include a provenance/index document recording the source repository, source revision, import date, and historical-reference status. The provenance/index document SHALL also record a review disposition for the old coverage material, identifying which reviewed capabilities were promoted to active `compgen` locations and which legacy coverage or task-vector pieces remain archived historical reference and are not promoted. The snapshot SHALL NOT include `.git/`, caches, generated artifacts, or populated credential files. Active package code, dependency manifests, and the runtime environment SHALL NOT depend on reference material.
 
 #### Scenario: Verbatim snapshot with provenance
 - **WHEN** `references/compositional-generalization/` is inspected
@@ -111,6 +111,10 @@ The repository SHALL contain a one-time, verbatim copy of the tracked content of
 #### Scenario: No nested repository or credentials copied
 - **WHEN** the imported reference area is inspected
 - **THEN** it contains no nested `.git/` directory and no populated `.env` or credential file from the old repository
+
+#### Scenario: Old coverage material review disposition is recorded
+- **WHEN** `references/compositional-generalization/README.md` is inspected after the coverage evidence promotion
+- **THEN** it records the review disposition of the old coverage files, identifying the promoted coverage-evidence capability and its active `compgen` locations, and marking legacy special-case coverage, old two-hop generators, and task-vector experiment files as archived historical reference that were considered but not promoted
 
 ### Requirement: Generated artifacts stay untracked
 Generated datasets, training artifacts, experiment-tracking run output, and build outputs SHALL remain untracked: `.gitignore` SHALL cover `data/`, `*.jsonl`, `*.zip`, logs, checkpoints, model binaries, and the MLflow local run output (`mlflow.db` and the `mlartifacts/` directory), and no change SHALL bring any generated artifact under version control.

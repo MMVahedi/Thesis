@@ -352,3 +352,44 @@ for item in compute_cutoffs(observed, [("A", "E"), ("A", "A")], max_k=4):
 is computed by a lazy breadth-first traversal of the substitution graph from
 the observed inputs rather than materialising the full input space, so it
 applies unchanged to any sequence length and token alphabet.
+
+#### Equivalence evidence (`compute_coverage_evidence`)
+
+`compute_coverage_evidence(observed, k, sequence_length=None)` is an opt-in
+task-agnostic API that reports the witness evidence behind functional
+k-equivalence. It returns a deterministically ordered tuple of
+`CoverageEvidence` records, sorted by `(subset_indices, subsequence_a,
+subsequence_b)`, with one record per non-identical subsequence pair having at
+least `k` shared-complement contexts and agreeing outputs in every shared
+context:
+
+| Field | Meaning |
+| --- | --- |
+| `subset_indices` | Sorted index subset `I` being substituted |
+| `subsequence_a`, `subsequence_b` | Canonically ordered pair (`subsequence_a <= subsequence_b`) |
+| `shared_complements` | Sorted complement contexts whose outputs agree for both subsequences |
+| `matching_count` | Number of shared complements (`len(shared_complements)`) |
+| `witness_pairs` | Full observed sequence pairs reconstructed for each sorted complement, aligned one-to-one with `shared_complements` |
+
+Pairs with fewer than `k` shared complements or any conflicting shared-complement
+output are omitted. Empty observed input returns an empty tuple; invalid `k`
+and inconsistent sequence lengths raise `ValueError`. Existing `compute_coverage`
+and `compute_cutoffs` calls are unchanged and do not pay this cost. Because
+evidence enumerates all subsets and subsequence pairs, it can grow
+combinatorially; request it only when witnesses are needed.
+
+```python
+from compgen.datasets.coverage import compute_coverage_evidence
+
+observed = [
+    (("A", "C"), "1"),
+    (("B", "C"), "1"),
+    (("A", "D"), "1"),
+    (("B", "D"), "1"),
+]
+evidence = compute_coverage_evidence(observed, k=2)
+print(evidence[0])
+# CoverageEvidence(subset_indices=(0,), subsequence_a=('A',), subsequence_b=('B',),
+#                  shared_complements=(('C',), ('D',)), matching_count=2,
+#                  witness_pairs=((('A', 'C'), ('B', 'C')), (('A', 'D'), ('B', 'D'))))
+```

@@ -94,6 +94,13 @@ def build_parser() -> argparse.ArgumentParser:
         default=0.0,
         help="Artificial delay (seconds) per mock endpoint response",
     )
+    parser.add_argument(
+        "--coverage-evidence",
+        action="store_true",
+        default=False,
+        help="Write coverage_evidence.json with equivalence witnesses for "
+        "distinct positive query k-cutoffs (default: off)",
+    )
     parser.add_argument("--no-track", action="store_true", default=False)
     return parser
 
@@ -179,6 +186,8 @@ def config_from_args(args: argparse.Namespace) -> ExperimentConfig:
             updates[key] = value
     if args.no_track:
         updates["track"] = False
+    if args.coverage_evidence:
+        updates["coverage_evidence"] = True
 
     client_updates: Dict[str, Any] = {}
     client_fields = {

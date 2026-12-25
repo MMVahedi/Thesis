@@ -122,6 +122,7 @@ class ExperimentConfig:
     max_requests: int = 500
 
     # Runtime / artifacts / tracking.
+    coverage_evidence: bool = False
     track: bool = True
     tracking_uri: Optional[str] = None
     output_dir: str = "results/llm_icl_coverage"
@@ -153,6 +154,8 @@ class ExperimentConfig:
             raise ValueError("repeats must be an integer >= 1")
         if not isinstance(self.client, ModelClientConfig):
             raise TypeError("client must be a ModelClientConfig")
+        if not isinstance(self.coverage_evidence, bool):
+            raise TypeError("coverage_evidence must be a bool")
         if (
             isinstance(self.max_requests, bool)
             or not isinstance(self.max_requests, int)

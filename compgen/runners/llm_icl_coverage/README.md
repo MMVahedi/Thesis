@@ -16,7 +16,8 @@ the k-coverage of `D_ctx`; `0` when outside 1-coverage) using the task-agnostic
 coverage analysis in `compgen/datasets/coverage.py`. It then queries an
 OpenAI-compatible chat endpoint and reports exact-match accuracy stratified
 by k-cutoff, test split, demonstration count, task structure, and answer
-format.
+format. An opt-in `--coverage-evidence` flag additionally records the
+subsequence equivalence witnesses behind positive query cutoffs.
 
 ## Task structures
 
@@ -62,6 +63,18 @@ This starts an in-process mock OpenAI-compatible endpoint on localhost
 Rerunning the same command reuses the response cache
 (`data/llm_icl_coverage_cache/`, gitignored) and makes **zero** new requests
 (the mock endpoint reports `requests=0`).
+
+To also write witness evidence for the distinct positive k-cutoffs in each
+variant/repeat:
+
+```bash
+python -m compgen.runners.llm_icl_coverage --preset smoke --mock-endpoint \
+  --coverage-evidence --output-dir /tmp/opencode/llm_icl_coverage_smoke_evidence
+```
+
+This adds `coverage_evidence.json` to each run directory; the flag is off by
+default, and enabling it does not issue extra model requests or change item and
+summary scoring.
 
 ## Real endpoint run
 
@@ -121,8 +134,8 @@ Flags override the preset:
 - Client: `--base-url`, `--model`, `--api-key-env`, `--max-tokens`,
   `--timeout`, `--max-retries`, `--backoff-base`, `--max-backoff`,
   `--max-concurrency`, `--cache-dir`.
-- Runtime: `--output-dir`, `--tracking-uri`, `--no-track`, `--mock-endpoint`,
-  `--mock-delay`.
+- Runtime: `--output-dir`, `--tracking-uri`, `--no-track`,
+  `--coverage-evidence`, `--mock-endpoint`, `--mock-delay`.
 
 ## Caching, concurrency, and budget behavior
 
@@ -145,6 +158,40 @@ largest `k ∈ [1, k_max]` at which the query lies in the k-coverage of the
 prompt's own sampled demonstration set `D_ctx`; `covered_at_k_max` flags a
 cutoff saturated at `k_max`. Out-of-coverage test items normally receive
 `k_cutoff = 0`, but computed values are reported rather than assumed.
+
+## Optional coverage evidence artifact
+
+With `--coverage-evidence` (or `ExperimentConfig(coverage_evidence=True)`), the
+runner writes `coverage_evidence.json` alongside the run's other artifacts.
+The resolved `config.json` records the boolean option, and the artifact has
+this shape:
+
+```json
+{
+  "run_id": "<run-id>",
+  "records": [
+    {
+      "variant": "two_hop_n12_direct",
+      "repeat": 0,
+      "k": 1,
+      "subset_indices": [0, 1],
+      "subsequence_a": ["A", "D"],
+      "subsequence_b": ["C", "E"],
+      "matching_count": 1,
+      "shared_complements": [["B"]],
+      "witness_pairs": [[["A", "D", "B"], ["C", "E", "B"]]]
+    }
+  ]
+}
+```
+
+Each record comes from `compute_coverage_evidence` for the variant/repeat's own
+sampled demonstration set and a distinct positive `k_cutoff` observed for that
+variant/repeat. Records carry fields from `CoverageEvidence` plus `variant`,
+`repeat`, and `k`. If a variant has no positive cutoffs, it contributes no
+records. The file is always written when the flag is on (with `records: []` if
+empty) and is never written when the flag is off; no additional model requests
+are made.
 
 ## Notes and current non-goals
 

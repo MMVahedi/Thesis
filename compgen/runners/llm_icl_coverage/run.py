@@ -16,6 +16,7 @@ demonstration count, structure, and answer format), and logs the run through
 
 from __future__ import annotations
 
+from dataclasses import asdict
 import json
 import logging
 import os
@@ -28,7 +29,7 @@ os.environ.setdefault("MLFLOW_DISABLE_AGENT_HINT", "1")
 logging.getLogger("mlflow").setLevel(logging.WARNING)
 
 from compgen import tracking
-from compgen.datasets.coverage import compute_cutoffs
+from compgen.datasets.coverage import compute_coverage_evidence, compute_cutoffs
 from compgen.datasets.generators.icl_composition import (
     ICLCompositionGenerator,
     ICLRecord,
@@ -105,11 +106,12 @@ def _build_items(
     task: ICLTaskData,
     client: OpenAICompatibleClient,
     run_id: str,
-) -> List[Dict[str, Any]]:
+) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
     pool = list(task.demonstration_pool)
     test_records = _split_test_records(task)
     sequence_length = variant.structure.num_inputs
     items: List[Dict[str, Any]] = []
+    evidence_records: List[Dict[str, Any]] = []
     for repeat in range(config.repeats):
         rng = random.Random(_sampling_seed(config.seed, variant_index, repeat))
         if variant.demonstration_count > len(pool):
@@ -125,6 +127,22 @@ def _build_items(
             max_k=config.k_max,
             sequence_length=sequence_length,
         )
+        if config.coverage_evidence:
+            positive_k = sorted(
+                {item.k_cutoff for item in cutoffs if item.k_cutoff > 0}
+            )
+            for k in positive_k:
+                for record in compute_coverage_evidence(
+                    observed, k, sequence_length=sequence_length
+                ):
+                    evidence_records.append(
+                        {
+                            "variant": variant.name,
+                            "repeat": repeat,
+                            "k": k,
+                            **asdict(record),
+                        }
+                    )
         prompts = [
             render_prompt(demonstrations, record.inputs, variant.answer_format)
             for record in test_records
@@ -168,7 +186,7 @@ def _build_items(
                     "response": result.content,
                 }
             )
-    return items
+    return items, evidence_records
 
 
 def _build_summary(
@@ -286,16 +304,18 @@ def run_experiment(
 
     task_cache: Dict[ICLTaskStructure, ICLTaskData] = {}
     items: List[Dict[str, Any]] = []
+    evidence_records: List[Dict[str, Any]] = []
     for variant_index, variant in enumerate(config.variants):
         if variant.structure not in task_cache:
             task_cache[variant.structure] = ICLCompositionGenerator(
                 task_config_for(config, variant.structure)
             ).generate()
         task = task_cache[variant.structure]
-        variant_items = _build_items(
+        variant_items, variant_evidence = _build_items(
             config, variant, variant_index, task, client, run_id
         )
         items.extend(variant_items)
+        evidence_records.extend(variant_evidence)
         summary_so_far = _summarize(variant_items)
         print(
             f"Variant {variant.name}: accuracy={summary_so_far['accuracy']:.3f} "
@@ -308,6 +328,17 @@ def run_experiment(
     with (output_dir / "items.jsonl").open("w", encoding="utf-8") as stream:
         for item in items:
             stream.write(json.dumps(item) + "\n")
+
+    if config.coverage_evidence:
+        with (output_dir / "coverage_evidence.json").open(
+            "w", encoding="utf-8"
+        ) as stream:
+            json.dump(
+                {"run_id": run_id, "records": evidence_records},
+                stream,
+                indent=2,
+                sort_keys=True,
+            )
 
     summary = _build_summary(config, run_id, output_dir, items, client.request_count)
     with (output_dir / "summary.json").open("w", encoding="utf-8") as stream:

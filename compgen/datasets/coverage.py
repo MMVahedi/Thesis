@@ -56,6 +56,18 @@ class QueryCoverage:
     covered_at_k_max: bool
 
 
+@dataclass(frozen=True)
+class CoverageEvidence:
+    """One functionally k-equivalent subsequence pair and its witnesses."""
+
+    subset_indices: Tuple[int, ...]
+    subsequence_a: SequenceT
+    subsequence_b: SequenceT
+    shared_complements: Tuple[SequenceT, ...]
+    matching_count: int
+    witness_pairs: Tuple[Tuple[SequenceT, SequenceT], ...]
+
+
 def _validate_observed(observed: ObservedLike) -> Dict[SequenceT, str]:
     items = observed.items() if isinstance(observed, Mapping) else observed
     table: Dict[SequenceT, str] = {}
@@ -210,6 +222,66 @@ def compute_coverage(
         return frozenset()
     length = _resolve_length(table, sequence_length)
     return _coverage_from_table(table, k, length)
+
+
+def compute_coverage_evidence(
+    observed: ObservedLike,
+    k: int,
+    sequence_length: Optional[int] = None,
+) -> Tuple[CoverageEvidence, ...]:
+    """Return evidence for every functionally k-equivalent subsequence pair.
+
+    Each record gives the index subset, canonical subsequence pair
+    (``subsequence_a <= subsequence_b``), shared complement contexts whose
+    outputs agree, match count, and the full observed sequence witness pairs
+    realizing those contexts. Records are ordered canonically.
+    """
+    if isinstance(k, bool) or not isinstance(k, int) or k < 1:
+        raise ValueError("k must be an integer >= 1")
+    table = _validate_observed(observed)
+    if not table:
+        return ()
+    length = _resolve_length(table, sequence_length)
+    behaviors = _build_behaviors(table, length)
+
+    records: List[CoverageEvidence] = []
+    for (subset, complement), bmap in behaviors.items():
+        subsequences = sorted(bmap.keys())
+        for i, subsequence_a in enumerate(subsequences):
+            ctx_a = bmap[subsequence_a]
+            for subsequence_b in subsequences[i + 1 :]:
+                ctx_b = bmap[subsequence_b]
+                shared = ctx_a.keys() & ctx_b.keys()
+                if len(shared) < k:
+                    continue
+                if any(ctx_a[context] != ctx_b[context] for context in shared):
+                    continue
+                complements = tuple(sorted(shared))
+                witness_pairs = tuple(
+                    (
+                        _merge(subsequence_a, context, subset, complement, length),
+                        _merge(subsequence_b, context, subset, complement, length),
+                    )
+                    for context in complements
+                )
+                records.append(
+                    CoverageEvidence(
+                        subset_indices=subset,
+                        subsequence_a=subsequence_a,
+                        subsequence_b=subsequence_b,
+                        shared_complements=complements,
+                        matching_count=len(complements),
+                        witness_pairs=witness_pairs,
+                    )
+                )
+    records.sort(
+        key=lambda record: (
+            record.subset_indices,
+            record.subsequence_a,
+            record.subsequence_b,
+        )
+    )
+    return tuple(records)
 
 
 def compute_cutoffs(
