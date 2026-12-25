@@ -23,10 +23,11 @@ Two core prongs and a new in-context LLM branch share one library, `compgen/`:
 | `compgen/experiments/` | The retained self-contained PyTorch fuzzy-logic analysis archive with its own README, requirements, and frozen notebook — it imports nothing from the rest of the repo |
 | `compgen/runners/` | Runnable experiment entry points that compose the package: the four-model fuzzy-logic contrastive comparison (`fuzzy_logic_contrastive/`, run with `python -m compgen.runners.fuzzy_logic_contrastive`), the GrokkedTransformer composition baseline/attention-contrastive comparison (`grokked_composition/`, run with `python -m compgen.runners.grokked_composition`; see its README), and the coverage-controlled LLM in-context compositional generalization experiment (`llm_icl_coverage/` — OpenAI-compatible chat endpoint with retries/cache/budget and k-cutoff-stratified evaluation, run with `python -m compgen.runners.llm_icl_coverage`; see its README) |
 | `notebooks/` | Match3 notebooks comparing Strassen vs. softmax attention |
-| `notes/` | Research notes (Obsidian markdown) |
+| `notes/` | Research notes (Obsidian markdown); imported historical idea notes live under `notes/ideas/` and dated session notes under `notes/sessions/` |
 | `documents/` | Thesis-authored PDFs (proposal, thesis draft) |
-| `papers/` | Literature PDFs plus the organized "Our Papers" tracking sheet (`Thesis.xlsx`); `papers_sheet.csv` mirrors the shared [papers Google Sheet](https://docs.google.com/spreadsheets/d/1TycjNFKNoq5uzxdO63uhjv4kdDDkb9v7qF9FQlV8Hoo/edit?usp=sharing) |
+| `papers/` | Literature PDFs plus the organized "Our Papers" tracking sheet (`Thesis.xlsx`); `papers_sheet.csv` mirrors the shared [papers Google Sheet](https://docs.google.com/spreadsheets/d/1TycjNFKNoq5uzxdO63uhjv4kdDDkb9v7qF9FQlV8Hoo/edit?usp=sharing); imported historical paper summaries live under `papers/summaries/` |
 | `presentations/` | Slide decks |
+| `references/compositional-generalization/` | Frozen historical reference snapshot from the old `compositional-generalization` repo: old code at `references/compositional-generalization/code/`, sample data at `references/compositional-generalization/dataset/demos.json`, original README at `references/compositional-generalization/ORIGINAL_README.md`, and provenance index at `references/compositional-generalization/README.md`; not part of `compgen`, not active code/dependencies, and not runnable from the repo root |
 | `openspec/` | OpenSpec planning (active changes + specs) |
 
 ## Quickstart
